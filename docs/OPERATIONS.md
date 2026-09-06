@@ -543,6 +543,17 @@ tolerates banners, code fences, and commentary around the JSON; a task that
 still fails this way usually hit the turn limit (`SPIDER_DOCTOR_AGENT_MAX_TURNS`)
 or gave up without writing the file.
 
+`Hermes Doctor container exited 1: [hermes] WARNING ...` with an attempt of
+only a few seconds usually means the model request itself was refused; the
+refusal is at the end of `hermes-stdout.log`. Seen 2026-09-05: the Codex
+backend answering `The 'gpt-5.4' model is not supported when using Codex with
+a ChatGPT account.` for every subscription-routed attempt, which exhausted
+each task on its second attempt. Recovery: `make requeue-codex-rejected`
+(dry run) then `make requeue-codex-rejected ARGS="--apply"` on the VM. It
+moves the affected `model_policy` rule to the fallback model and requeues the
+tasks exhausted by that refusal (see `spider-doctor/scripts/requeue_codex_rejected.py`);
+`ARGS="--first <entry_id> --apply"` puts one entry ahead of the rest.
+
 ## Manually enqueue an activated scraper
 
 ```bash
