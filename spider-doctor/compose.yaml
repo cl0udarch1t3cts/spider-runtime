@@ -69,6 +69,16 @@ services:
       timeout: 30s
       retries: 3
 
+  # Built, never started: the Doctor launches this image per candidate to run
+  # the scraper live before publication (publish gate).
+  verifier:
+    build:
+      context: .
+      dockerfile: Dockerfile.verifier
+    image: spider-doctor-verifier
+    profiles: ["build-only"]
+    command: ["python", "-c", "print('verifier image')"]
+
   doctor:
     build:
       context: .
@@ -93,6 +103,7 @@ services:
       SPIDER_DOCTOR_PROXY_TOKEN_FILE: ${SPIDER_DOCTOR_HOST_ROOT}/data/proxy-token
       SPIDER_DOCTOR_DOCKER_NETWORK: ${SPIDER_DOCTOR_NETWORK:-spider-doctor-egress}
       SPIDER_DOCTOR_EGRESS_PROXY_URL: http://spider-doctor-egress-proxy:3128
+      SPIDER_DOCTOR_VERIFIER_IMAGE: spider-doctor-verifier
       SPIDER_DOCTOR_PUBLICATION_BRANCH: ${SPIDER_DOCTOR_PUBLICATION_BRANCH:-main}
       # Subscription budget gate: pace the weekly contingent at 10%/day for
       # jobs, keeping 30% reserved for interactive development. Raise these

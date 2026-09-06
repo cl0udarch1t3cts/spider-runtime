@@ -154,7 +154,12 @@ class DockerHermesLauncher:
             f"else. You have at most {self.config.max_turns} tool-calling turns; if you cannot "
             "finish within that budget, stop early and write /result/result.json with "
             '"status": "failed" and an errors entry describing what remains, rather than '
-            "running out of turns with no result file."
+            "running out of turns with no result file. Before publishing, the host re-runs "
+            "your scraper live (python -m core.run --entry-id=...) and refuses it unless the "
+            "run is error-free and every extracted value carries a provenance URL on the "
+            "business's own verified website; a scraper written from assumptions about a "
+            "site you could not fetch will be rejected. If the proxy answers a CONNECT with "
+            "a zero-byte 500, that hostname does not resolve: it is not the right domain."
         )
         command = [
             self.config.docker_binary,

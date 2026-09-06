@@ -28,6 +28,11 @@ class RepairingAgent:
         )
 
 
+class AcceptingVerifier:
+    def verify(self, workspace, entry_id, *, output_dir):
+        return {"website": "https://example.ch/", "fields_found": ["PHONE"], "sources": []}
+
+
 class PublishingStub:
     def create_candidate(self, workspace, validated_files, message):
         return "c" * 40
@@ -86,6 +91,7 @@ def test_repair_task_vertical_slice_reaches_awaiting_review(tmp_path: Path) -> N
         GitWorkspace(source, tmp_path / "workspaces"),
         RepairingAgent(),
         PublishingStub(),
+        verifier=AcceptingVerifier(),
         worker_id="doctor-1",
         task_root=tmp_path / "tasks",
     )

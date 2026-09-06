@@ -277,6 +277,16 @@ Before publication, verifies:
 - Changed files remain within the task's permitted scope.
 - No secrets, symlinks, unrelated scraper changes, or framework modifications are included.
 
+The checks above are performed by the agent and are only as trustworthy as
+the model running them. Publication is therefore additionally gated by a
+**deterministic host-side verification** in the trusted dispatcher: before a
+candidate commit is created, the Doctor runs the scraper once, exactly as the
+Executor does (`python -m core.run --entry-id=<entry_id>`), in a disposable,
+credential-free, read-only container on the egress network, and refuses to
+publish unless the run is error-free and every extracted value carries a
+provenance URL on the business's verified website. A scraper written from
+assumptions about a site the agent could not fetch never reaches `spider-scripts`.
+
 #### Git publisher
 
 - Stages only files authorized for the current `entry_id`.

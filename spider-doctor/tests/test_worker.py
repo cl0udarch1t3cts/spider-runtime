@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from spider_doctor.models import DoctorResult, DoctorStatus, DoctorTask, Lease
+from spider_doctor.verifier import VerificationError
 from spider_doctor.worker import DoctorWorker
 
 
@@ -67,6 +68,18 @@ class FakeLauncher:
         )
 
 
+class FakeVerifier:
+    def __init__(self, error: str | None = None) -> None:
+        self.error = error
+        self.calls: list[tuple[Path, str]] = []
+
+    def verify(self, workspace, entry_id, *, output_dir):
+        self.calls.append((workspace, entry_id))
+        if self.error:
+            raise VerificationError(self.error)
+        return {"website": "https://example.ch/", "fields_found": ["PHONE"], "sources": ["https://example.ch/"]}
+
+
 class FakePublisher:
     candidate_sha = "c" * 40
 
@@ -102,6 +115,7 @@ def test_process_one_launches_ephemeral_agent_and_fences_completion(tmp_path: Pa
         FakeWorkspace(tmp_path / "workspace"),
         FakeLauncher(),
         FakePublisher(),
+        verifier=FakeVerifier(),
         worker_id="doctor-1",
         task_root=tmp_path / "tasks",
     )
@@ -155,6 +169,7 @@ def test_process_one_returns_none_when_queue_is_empty(tmp_path: Path) -> None:
         FakeWorkspace(tmp_path / "workspace"),
         FakeLauncher(),
         FakePublisher(),
+        verifier=FakeVerifier(),
         worker_id="doctor-1",
         task_root=tmp_path / "tasks",
     )
@@ -170,6 +185,7 @@ def test_success_records_generation_durations_in_result_metadata(tmp_path: Path)
         FakeWorkspace(tmp_path / "workspace"),
         FakeLauncher(),
         FakePublisher(),
+        verifier=FakeVerifier(),
         worker_id="doctor-1",
         task_root=tmp_path / "tasks",
     )
@@ -197,6 +213,7 @@ def test_failure_error_carries_attempt_duration(tmp_path: Path) -> None:
         FakeWorkspace(tmp_path / "workspace"),
         FailedLauncher(),
         FakePublisher(),
+        verifier=FakeVerifier(),
         worker_id="doctor-1",
         task_root=tmp_path / "tasks",
     )
@@ -218,6 +235,7 @@ def test_operational_failure_is_fenced_and_requeued(tmp_path: Path) -> None:
         FakeWorkspace(tmp_path / "workspace"),
         FakeLauncher(),
         FakePublisher(),
+        verifier=FakeVerifier(),
         worker_id="doctor-1",
         task_root=tmp_path / "tasks",
     )
@@ -245,6 +263,7 @@ def test_structured_agent_failure_uses_bounded_retry_path(tmp_path: Path) -> Non
         FakeWorkspace(tmp_path / "workspace"),
         FailedLauncher(),
         FakePublisher(),
+        verifier=FakeVerifier(),
         worker_id="doctor-1",
         task_root=tmp_path / "tasks",
     )
@@ -272,6 +291,7 @@ def test_no_reliable_website_ends_the_task_without_retry(tmp_path: Path) -> None
         FakeWorkspace(tmp_path / "workspace"),
         NoWebsiteLauncher(),
         FakePublisher(),
+        verifier=FakeVerifier(),
         worker_id="doctor-1",
         task_root=tmp_path / "tasks",
     )
@@ -332,6 +352,7 @@ def test_budget_defer_releases_the_task_without_launching_hermes(tmp_path: Path)
         FakeWorkspace(tmp_path / "workspace"),
         MustNotLaunch(),
         FakePublisher(),
+        verifier=FakeVerifier(),
         worker_id="doctor-1",
         task_root=tmp_path / "tasks",
         budget_gate=gate,
@@ -356,6 +377,7 @@ def test_budget_proceed_launches_hermes_normally(tmp_path: Path) -> None:
         FakeWorkspace(tmp_path / "workspace"),
         FakeLauncher(),
         FakePublisher(),
+        verifier=FakeVerifier(),
         worker_id="doctor-1",
         task_root=tmp_path / "tasks",
         budget_gate=gate,
@@ -383,6 +405,7 @@ def test_candidate_publication_skips_the_budget_gate(tmp_path: Path) -> None:
         FakeWorkspace(tmp_path / "workspace"),
         MustNotLaunch(),
         FakePublisher(),
+        verifier=FakeVerifier(),
         worker_id="doctor-1",
         task_root=tmp_path / "tasks",
         budget_gate=MustNotCheck(),
@@ -405,6 +428,7 @@ def test_pause_flag_stops_claiming_entirely(tmp_path: Path) -> None:
         FakeWorkspace(tmp_path / "workspace"),
         MustNotLaunch(),
         FakePublisher(),
+        verifier=FakeVerifier(),
         worker_id="doctor-1",
         task_root=tmp_path / "tasks",
         pause_check=lambda: True,
@@ -421,6 +445,7 @@ def test_pause_check_false_processes_normally(tmp_path: Path) -> None:
         FakeWorkspace(tmp_path / "workspace"),
         FakeLauncher(),
         FakePublisher(),
+        verifier=FakeVerifier(),
         worker_id="doctor-1",
         task_root=tmp_path / "tasks",
         pause_check=lambda: False,
@@ -464,6 +489,7 @@ def test_policy_model_reaches_launcher_and_skips_budget_gate(tmp_path: Path) -> 
         FakeWorkspace(tmp_path / "workspace"),
         launcher,
         FakePublisher(),
+        verifier=FakeVerifier(),
         worker_id="doctor-1",
         task_root=tmp_path / "tasks",
         budget_gate=gate,
@@ -488,6 +514,7 @@ def test_budget_defer_falls_back_to_policy_fallback_model(tmp_path: Path) -> Non
         FakeWorkspace(tmp_path / "workspace"),
         launcher,
         FakePublisher(),
+        verifier=FakeVerifier(),
         worker_id="doctor-1",
         task_root=tmp_path / "tasks",
         budget_gate=DeferGate(),
@@ -519,6 +546,7 @@ def test_budget_defer_without_fallback_still_releases(tmp_path: Path) -> None:
         FakeWorkspace(tmp_path / "workspace"),
         launcher,
         FakePublisher(),
+        verifier=FakeVerifier(),
         worker_id="doctor-1",
         task_root=tmp_path / "tasks",
         budget_gate=DeferGate(),
@@ -544,6 +572,7 @@ def test_broken_policy_provider_degrades_to_codex_model(tmp_path: Path) -> None:
         FakeWorkspace(tmp_path / "workspace"),
         launcher,
         FakePublisher(),
+        verifier=FakeVerifier(),
         worker_id="doctor-1",
         task_root=tmp_path / "tasks",
         model_policy=broken_policy,
@@ -572,6 +601,7 @@ def test_no_website_finding_after_turn_limit_is_retried_not_terminal(tmp_path: P
         FakeWorkspace(tmp_path / "workspace"),
         ExhaustedLauncher(),
         FakePublisher(),
+        verifier=FakeVerifier(),
         worker_id="doctor-1",
         task_root=tmp_path / "tasks",
     )
@@ -584,3 +614,66 @@ def test_no_website_finding_after_turn_limit_is_retried_not_terminal(tmp_path: P
     assert repository.no_website is None
     assert repository.failed is not None
     assert "turn limit" in repository.failed[2]
+
+
+def test_publish_gate_rejection_fails_the_attempt_without_a_candidate(tmp_path: Path) -> None:
+    repository = FakeRepository(running_task())
+    publisher = FakePublisher()
+    verifier = FakeVerifier(error="live run reported 1 error(s): fetch failed: Failed to fetch 'https://raw-zurich.ch/'")
+    worker = DoctorWorker(
+        repository,
+        FakeEvidence(),
+        FakeWorkspace(tmp_path / "workspace"),
+        FakeLauncher(),
+        publisher,
+        verifier=verifier,
+        worker_id="doctor-1",
+        task_root=tmp_path / "tasks",
+    )
+
+    result = worker.process_one()
+
+    assert result.status == DoctorStatus.FAILED
+    assert verifier.calls and verifier.calls[0][1] == "example"
+    assert repository.candidate is None
+    assert repository.failed is not None
+    assert "publish gate rejected the scraper" in repository.failed[2]
+    assert "raw-zurich.ch" in repository.failed[2]
+
+
+def test_publish_gate_summary_is_recorded_on_the_published_result(tmp_path: Path) -> None:
+    repository = FakeRepository(running_task())
+    worker = DoctorWorker(
+        repository,
+        FakeEvidence(),
+        FakeWorkspace(tmp_path / "workspace"),
+        FakeLauncher(),
+        FakePublisher(),
+        verifier=FakeVerifier(),
+        worker_id="doctor-1",
+        task_root=tmp_path / "tasks",
+    )
+
+    result = worker.process_one()
+
+    assert result.metadata["verification"]["fields_found"] == ["PHONE"]
+    assert repository.candidate is not None
+
+
+def test_missing_verifier_refuses_to_publish(tmp_path: Path) -> None:
+    repository = FakeRepository(running_task())
+    worker = DoctorWorker(
+        repository,
+        FakeEvidence(),
+        FakeWorkspace(tmp_path / "workspace"),
+        FakeLauncher(),
+        FakePublisher(),
+        worker_id="doctor-1",
+        task_root=tmp_path / "tasks",
+    )
+
+    result = worker.process_one()
+
+    assert result.status == DoctorStatus.FAILED
+    assert repository.candidate is None
+    assert "no scraper verifier" in repository.failed[2]

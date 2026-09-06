@@ -15,6 +15,7 @@ from spider_doctor.launcher import DockerHermesLauncher, LauncherConfig
 from spider_doctor.publisher import TrustedGitPublisher
 from spider_doctor.repository import MongoDoctorTaskRepository
 from spider_doctor.settings import Settings
+from spider_doctor.verifier import DockerScraperVerifier, VerifierConfig
 from spider_doctor.worker import DoctorWorker
 from spider_doctor.workspace import GitWorkspace
 
@@ -103,6 +104,15 @@ def create_worker(settings: Settings) -> DoctorWorker:
         pause_check=doctor_paused,
         model_policy=model_policy,
         codex_model=settings.model,
+        verifier=DockerScraperVerifier(
+            VerifierConfig(
+                image=settings.verifier_image,
+                docker_binary=settings.docker_binary,
+                network=settings.docker_network,
+                egress_proxy_url=settings.egress_proxy_url,
+                timeout_seconds=settings.verifier_timeout_seconds,
+            )
+        ),
     )
 
 

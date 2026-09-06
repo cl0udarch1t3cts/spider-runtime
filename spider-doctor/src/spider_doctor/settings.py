@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     git_author_email: str = "spider-doctor@localhost"
     agent_timeout_seconds: int = Field(default=1800, ge=60, le=7200)
     agent_max_turns: int = Field(default=40, ge=1, le=100)
+    # Publish gate: image (built from Dockerfile.verifier) and time budget for
+    # the host-side live run of a candidate scraper before publication.
+    verifier_image: str = "spider-doctor-verifier"
+    verifier_timeout_seconds: int = Field(default=120, ge=10, le=900)
     # Concurrent Hermes task launches. Size against host capacity: each task
     # container is capped at 2 CPUs / 4g, and the broker concurrency limit
     # must be at least this value. Values beyond the host's CPU/memory budget

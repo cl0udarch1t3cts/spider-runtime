@@ -1,0 +1,19 @@
+# Publish-gate sandbox for the Doctor: a plain Python image with exactly the
+# runtime dependencies of spider-scripts, so a candidate scraper can be run
+# once, the way the Executor runs it, before it is published. No Doctor code,
+# no credentials, no network beyond the egress proxy it is launched behind.
+FROM python:3.13-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+# Keep these in step with spider-scripts/pyproject.toml.
+RUN pip install \
+        "requests>=2.31" \
+        "beautifulsoup4>=4.12" \
+        "lxml>=5.0" \
+        "pypdf>=4.0"
+
+WORKDIR /workspace

@@ -554,6 +554,15 @@ moves the affected `model_policy` rule to the fallback model and requeues the
 tasks exhausted by that refusal (see `spider-doctor/scripts/requeue_codex_rejected.py`);
 `ARGS="--first <entry_id> --apply"` puts one entry ahead of the rest.
 
+`publish gate rejected the scraper: ...` means the Doctor ran the candidate
+scraper itself (in the `spider-doctor-verifier` sandbox image, built by
+`scripts/start.sh`) and the live run failed the deterministic publish rules:
+an error-free record whose non-null values all carry provenance from the
+verified website. The rest of the message names the broken rule (a fetch
+failure, a foreign provenance host, no extracted values). The live run's
+output is kept as `verify-stdout.log` / `verify-stderr.log` next to the Hermes
+transcript. The attempt is retried with that reason in its evidence.
+
 ## Manually enqueue an activated scraper
 
 ```bash

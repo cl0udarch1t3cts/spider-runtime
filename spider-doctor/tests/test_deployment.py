@@ -9,7 +9,17 @@ def test_compose_keeps_hermes_in_digest_pinned_containers() -> None:
     compose = yaml.safe_load((ROOT / "compose.yaml").read_text())
     services = compose["services"]
 
-    assert set(services) == {"broker", "doctor", "egress-proxy"}
+    assert set(services) == {"broker", "doctor", "egress-proxy", "verifier"}
+    # The publish-gate sandbox is an image, not a running service: no
+    # volumes, networks, or credentials of its own; the Doctor launches it
+    # per candidate with the same hardening as a Hermes task container.
+    verifier = services["verifier"]
+    assert verifier["profiles"] == ["build-only"]
+    assert verifier["build"]["dockerfile"] == "Dockerfile.verifier"
+    assert verifier["image"] == "spider-doctor-verifier"
+    assert not any(key in verifier for key in ("volumes", "networks", "environment", "secrets"))
+    assert services["doctor"]["environment"]["SPIDER_DOCTOR_VERIFIER_IMAGE"] == "spider-doctor-verifier"
+    assert "docker compose build verifier" in (ROOT / "scripts" / "start.sh").read_text()
     assert services["broker"]["build"]["dockerfile"] == "Dockerfile.broker"
     assert services["broker"]["build"]["args"]["HERMES_BASE_IMAGE"] == (
         "nousresearch/hermes-agent@${SPIDER_DOCTOR_HERMES_DIGEST:?set the reviewed stock Hermes digest}"

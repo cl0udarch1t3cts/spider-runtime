@@ -8,11 +8,12 @@ import time
 from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from spider_doctor.budget import BudgetDecision
 from spider_doctor.model_policy import budget_fallback, resolve_model
 from spider_doctor.models import DoctorResult, DoctorStatus, DoctorTask
+from spider_doctor.verifier import VerificationError
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +64,10 @@ class Launcher(Protocol):
     ) -> DoctorResult: ...
 
 
+class ScraperVerifier(Protocol):
+    def verify(self, workspace: Path, entry_id: str, *, output_dir: Path) -> dict[str, Any]: ...
+
+
 class Publisher(Protocol):
     def create_candidate(self, workspace: Path, validated_files: list[str], message: str) -> str: ...
     def publish(self, workspace: Path, candidate_sha: str) -> None: ...
@@ -89,6 +94,7 @@ class DoctorWorker:
         pause_check: Callable[[], bool] | None = None,
         model_policy: Callable[[], dict | None] | None = None,
         codex_model: str = "gpt-5.4",
+        verifier: ScraperVerifier | None = None,
     ) -> None:
         self.repository = repository
         self.evidence_loader = evidence_loader
@@ -107,6 +113,7 @@ class DoctorWorker:
         self._pause_logged = False
         self.model_policy = model_policy
         self.codex_model = codex_model
+        self.verifier = verifier
 
     def _policy_document(self) -> dict | None:
         if self.model_policy is None:
@@ -270,6 +277,18 @@ class DoctorWorker:
             if not actual_changes:
                 raise ValueError("Hermes reported a repair but produced no allowed changes")
             result.changed_files = actual_changes
+            # Publish gate: the agent's verification claim is not trusted. The
+            # host runs the scraper itself and only a clean record with
+            # provenance from the business's own site may be published.
+            if self.verifier is None:
+                raise RuntimeError("no scraper verifier is configured; refusing to publish")
+            try:
+                verification = self.verifier.verify(
+                    workspace, task.entry_id, output_dir=output_dir
+                )
+            except VerificationError as exc:
+                raise RuntimeError(f"publish gate rejected the scraper: {exc}") from exc
+            result.metadata = {**result.metadata, "verification": verification}
             result.metadata = {
                 **result.metadata,
                 "attempt_seconds": round(time.monotonic() - attempt_started, 1),
