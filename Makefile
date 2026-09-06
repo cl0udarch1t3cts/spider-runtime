@@ -47,7 +47,7 @@ conversation: ## Show a Doctor task's Hermes transcript: make conversation TASK=
 requeue-codex-rejected: ## Requeue tasks exhausted by the Codex "model not supported" rejection: make requeue-codex-rejected [ARGS="--first <entry_id> --apply"] (dry run without --apply)
 	cd $(DOCTOR_DIR) && docker compose run --rm --no-deps --entrypoint python \
 		-v $(DOCTOR_DIR)/scripts:/scripts:ro doctor \
-		/scripts/requeue_codex_rejected.py --uri "$$SPIDER_DOCTOR_MONGODB_URI" $(ARGS)
+		/scripts/requeue_codex_rejected.py $(ARGS)
 
 usage: ## Show current subscription usage via the broker (budget gate source)
 	@cd $(DOCTOR_DIR) && docker compose exec doctor python3 -c 'import os, json, urllib.request; \

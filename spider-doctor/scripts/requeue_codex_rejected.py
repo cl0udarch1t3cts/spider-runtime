@@ -1,6 +1,8 @@
+#!/usr/bin/env python3
 """Recover Doctor tasks exhausted by the Codex "model not supported" rejection.
 
-Run from a workstation with the Mongo tunnel open
+Run on the VM with ``make requeue-codex-rejected ARGS="..."`` (it uses the
+Doctor's own Mongo URI), or from a workstation with the Mongo tunnel open
 (``ssh -N -L 27017:127.0.0.1:27017 spider@spider-01``):
 
     cd spider-doctor
@@ -23,6 +25,7 @@ Tasks whose entry already has an active task are skipped, never duplicated.
 from __future__ import annotations
 
 import argparse
+import os
 from datetime import UTC, datetime
 
 from pymongo import MongoClient
@@ -33,7 +36,13 @@ REJECTION_PREFIX = "^RuntimeError: Hermes Doctor container exited 1"
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--uri", default="mongodb://127.0.0.1:27017/?directConnection=true")
+    parser.add_argument(
+        "--uri",
+        default=os.environ.get(
+            "SPIDER_DOCTOR_MONGODB_URI", "mongodb://127.0.0.1:27017/?directConnection=true"
+        ),
+        help="Mongo URI (default: $SPIDER_DOCTOR_MONGODB_URI, else the workstation tunnel)",
+    )
     parser.add_argument("--since", default="2026-09-05T05:21:00+00:00")
     parser.add_argument("--rejected-model", default="gpt-5.4")
     parser.add_argument("--fallback-model", default="qwen3-coder")
