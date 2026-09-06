@@ -434,7 +434,13 @@ class DockerHermesLauncher:
             else:
                 content = stdout.decode("utf-8", errors="replace")
                 source = "stdout (/result/result.json was not written)"
-            return self.parse_result(content.strip(), source=source)
+            result = self.parse_result(content.strip(), source=source)
+            if _TURN_LIMIT_MARKER.search(stdout.decode("utf-8", errors="replace")):
+                # The agent was cut off and asked to summarize; whatever it
+                # concluded was reached without finishing, so the worker must
+                # not treat its verdict as a terminal finding.
+                result.metadata = {**result.metadata, "turn_limit_hit": True}
+            return result
         except BaseException:
             try:
                 os.killpg(process.pid, signal.SIGKILL)
@@ -504,7 +510,9 @@ class DockerHermesLauncher:
 
 
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
-_TURN_LIMIT_MARKER = re.compile(r"reached the (maximum|iteration) (iterations|limit)", re.IGNORECASE)
+_TURN_LIMIT_MARKER = re.compile(
+    r"reached (the )?(maximum|iteration) (iterations|limit)", re.IGNORECASE
+)
 
 
 def _excerpt(content: str, head: int = 400, tail: int = 400) -> str:

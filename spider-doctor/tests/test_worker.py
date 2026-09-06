@@ -553,3 +553,34 @@ def test_broken_policy_provider_degrades_to_codex_model(tmp_path: Path) -> None:
 
     assert result is not None
     assert launcher.kwargs == {"model": "gpt-5.4", "provider": "doctor-codex"}
+
+
+def test_no_website_finding_after_turn_limit_is_retried_not_terminal(tmp_path: Path) -> None:
+    class ExhaustedLauncher:
+        def run(self, task, *, workspace, task_file, output_dir, **_kwargs):
+            return DoctorResult(
+                status=DoctorStatus.FAILED,
+                summary="could not find a website before running out of turns",
+                resolution="no_reliable_website",
+                metadata={"turn_limit_hit": True},
+            )
+
+    repository = FakeRepository(running_task())
+    worker = DoctorWorker(
+        repository,
+        FakeEvidence(),
+        FakeWorkspace(tmp_path / "workspace"),
+        ExhaustedLauncher(),
+        FakePublisher(),
+        worker_id="doctor-1",
+        task_root=tmp_path / "tasks",
+    )
+
+    result = worker.process_one()
+
+    assert result.status == DoctorStatus.FAILED
+    # A "no website" verdict reached only because the agent ran out of turns
+    # is not evidence; it takes the bounded-retry path instead of ending the task.
+    assert repository.no_website is None
+    assert repository.failed is not None
+    assert "turn limit" in repository.failed[2]

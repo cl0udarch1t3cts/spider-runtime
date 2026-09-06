@@ -325,3 +325,33 @@ def test_prompt_orders_result_file_before_final_message(tmp_path: Path) -> None:
     assert "/result/result.json" in prompt
     assert prompt.index("/result/result.json") < prompt.index("final message")
     assert "turn" in prompt.lower()
+
+
+def test_parse_result_recognises_hermes_turn_limit_wording() -> None:
+    content = "⚠️  Reached maximum iterations (40). Requesting summary...\nI could not finish."
+
+    with pytest.raises(ValueError, match="turn limit"):
+        DockerHermesLauncher.parse_result(content)
+
+
+def test_run_flags_results_written_after_the_turn_limit(tmp_path: Path) -> None:
+    hermes_home, workspace, task_file, output_dir = _run_dirs(tmp_path)
+    docker = _fake_docker(
+        tmp_path,
+        "printf 'Reached maximum iterations (40). Requesting summary...\\n%s\\n' '"
+        + RESULT_JSON
+        + "'\n",
+    )
+    config = LauncherConfig(
+        image=DIGEST,
+        hermes_home=hermes_home,
+        docker_binary=str(docker),
+        verify_network_policy=False,
+    )
+
+    result = DockerHermesLauncher(config).run(
+        task(), workspace=workspace, task_file=task_file, output_dir=output_dir
+    )
+
+    assert result.summary == "fixed"
+    assert result.metadata["turn_limit_hit"] is True

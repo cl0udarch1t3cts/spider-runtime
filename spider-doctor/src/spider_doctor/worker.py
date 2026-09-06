@@ -238,6 +238,18 @@ class DoctorWorker:
                 "hermes_seconds": round(time.monotonic() - hermes_started, 1),
                 "model": choice.model,
             }
+            if (
+                result.status == DoctorStatus.FAILED
+                and result.resolution == "no_reliable_website"
+                and result.metadata.get("turn_limit_hit")
+            ):
+                # The agent ran out of turns and then declared "no website".
+                # That is an unfinished search, not a finding; retry instead
+                # of ending the task terminally on it.
+                raise RuntimeError(
+                    "Hermes hit the turn limit and then reported no reliable website; "
+                    f"not accepting that as terminal: {result.summary}"
+                )
             if result.status == DoctorStatus.FAILED and result.resolution == "no_reliable_website":
                 # A finding, not a failure: end the task terminally without
                 # consuming retry budget.

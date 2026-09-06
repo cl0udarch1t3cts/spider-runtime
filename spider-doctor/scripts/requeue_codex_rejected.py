@@ -47,6 +47,11 @@ def main() -> None:
     parser.add_argument("--rejected-model", default="gpt-5.4")
     parser.add_argument("--fallback-model", default="qwen3-coder")
     parser.add_argument("--first", default=None, help="entry_id whose task is queued at priority 60")
+    parser.add_argument(
+        "--task",
+        default=None,
+        help="requeue exactly this task id (any non-running status) instead of the rejection set",
+    )
     parser.add_argument("--apply", action="store_true", help="write changes (default is a dry run)")
     args = parser.parse_args()
 
@@ -54,6 +59,10 @@ def main() -> None:
     tasks = db.doctor_tasks
     now = datetime.now(UTC)
     since = datetime.fromisoformat(args.since)
+
+    if args.task:
+        requeue_single(tasks, args.task, now, apply=args.apply)
+        return
 
     policy = db.runtime_state.find_one({"_id": "model_policy"}) or {}
     rules = [dict(rule) for rule in policy.get("rules", []) if isinstance(rule, dict)]
@@ -116,6 +125,39 @@ def main() -> None:
         "exhausted:",
         tasks.count_documents({"status": "exhausted"}),
     )
+
+
+def requeue_single(tasks, task_id: str, now: datetime, *, apply: bool) -> None:
+    task = tasks.find_one({"_id": task_id})
+    if task is None:
+        raise SystemExit(f"task {task_id} not found")
+    print(
+        f"task {task_id}: entry {task['entry_id']} status {task['status']} "
+        f"attempts {task.get('attempts')} last_error {(task.get('last_error') or '')[:80]!r}"
+    )
+    if task["status"] == "running":
+        raise SystemExit("task is running; not touching it")
+    other = tasks.find_one({"active_key": task["entry_id"], "_id": {"$ne": task_id}})
+    if other is not None:
+        raise SystemExit(f"entry already has an active task {other['_id']} ({other['status']})")
+    if not apply:
+        print("dry run: nothing written (add --apply)")
+        return
+    result = tasks.update_one(
+        {"_id": task_id, "status": {"$ne": "running"}},
+        {
+            "$set": {
+                "status": "queued",
+                "attempts": 0,
+                "available_at": now,
+                "lease": None,
+                "active_key": task["entry_id"],
+                "priority": 60,
+                "updated_at": now,
+            }
+        },
+    )
+    print("requeued:", result.modified_count)
 
 
 if __name__ == "__main__":
