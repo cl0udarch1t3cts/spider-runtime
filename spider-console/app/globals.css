@@ -839,3 +839,16 @@ h2.panel-head .spacer {
 .toolbar .spacer {
   flex: 1;
 }
+
+.link-button {
+  background: none;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 0 0.2rem;
+  font-size: 11px;
+}
+
+.link-button:hover {
+  color: var(--text);
+}

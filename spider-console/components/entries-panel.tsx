@@ -92,7 +92,19 @@ export function EntriesPanel({ entries }: { entries: EntryRow[] }) {
   const doctorWindow = pick(params.get("doctor"), WINDOWS, "any");
   const errorFilter = pick(params.get("error"), ERROR_FILTERS, "any");
   const sort = pick(params.get("sort"), SORTS, "activity");
-  const [note, setNote] = useState<string | null>(null);
+  // Per-row feedback instead of a panel-wide message: an execution shows as
+  // "queued" in its row until the entry's latest run changes; a Doctor
+  // request until the entry's latest task is the one it created.
+  const [pendingRun, setPendingRun] = useState<Record<string, string | null>>({});
+  const [pendingTask, setPendingTask] = useState<Record<string, string>>({});
+  const [rowNote, setRowNote] = useState<Record<string, { text: string; error: boolean }>>({});
+  const note = (entryId: string, text: string | null, error = false) =>
+    setRowNote((notes) => {
+      const next = { ...notes };
+      if (text) next[entryId] = { text, error };
+      else delete next[entryId];
+      return next;
+    });
 
   const rows = useMemo(() => {
     const now = Date.now();
@@ -122,48 +134,47 @@ export function EntriesPanel({ entries }: { entries: EntryRow[] }) {
   }, [entries, query, execWindow, doctorWindow, errorFilter, sort]);
 
   const execute = async (entry: EntryRow) => {
-    setNote(`starting an execution for ${entry.id}…`);
+    note(entry.id, null);
+    setPendingRun((pending) => ({ ...pending, [entry.id]: entry.last_run?.id ?? null }));
+    const failed = (text: string) => {
+      setPendingRun(({ [entry.id]: _, ...rest }) => rest);
+      note(entry.id, text, true);
+    };
     try {
       const response = await fetch("/api/refresh", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ entryId: entry.id }),
       });
-      const body = await response.json().catch(() => null);
-      setNote(
-        response.ok
-          ? `${entry.id}: execution queued — the new run shows up here once the worker picks it up`
-          : `${entry.id}: ${errorText(body, response.status)}`,
-      );
+      if (!response.ok) failed(errorText(await response.json().catch(() => null), response.status));
     } catch (exc) {
-      setNote(`${entry.id}: ${String(exc)}`);
+      failed(String(exc));
     }
   };
 
   const doctor = async (entry: EntryRow) => {
-    setNote(`sending ${entry.id} to the Doctor…`);
+    note(entry.id, null);
     try {
       const response = await fetch(`/api/entry-doctor/${encodeURIComponent(entry.id)}`, {
         method: "POST",
       });
       const body = (await response.json().catch(() => null)) as {
+        task_id?: string;
         type?: string;
         status?: string;
         created?: boolean;
       } | null;
       if (!response.ok) {
-        setNote(`${entry.id}: ${errorText(body, response.status)}`);
+        note(entry.id, errorText(body, response.status), true);
       } else if (body?.created === false) {
-        setNote(`${entry.id}: already has an active ${body.type} task (${body.status})`);
+        note(entry.id, `already has an active ${body.type} task (${body.status})`);
       } else if (body?.status === "human_review_required") {
-        setNote(
-          `${entry.id}: repair budget used up — the task waits for human review; requeue it on the Tasks page`,
-        );
-      } else {
-        setNote(`${entry.id}: ${body?.type} task ${body?.status ?? "queued"}`);
+        note(entry.id, "repair budget used up — requeue the task on the Tasks page", true);
+      } else if (body?.task_id) {
+        setPendingTask((pending) => ({ ...pending, [entry.id]: body.task_id as string }));
       }
     } catch (exc) {
-      setNote(`${entry.id}: ${String(exc)}`);
+      note(entry.id, String(exc), true);
     }
   };
 
@@ -216,7 +227,6 @@ export function EntriesPanel({ entries }: { entries: EntryRow[] }) {
           {rows.length} / {entries.length}
         </span>
       </div>
-      {note ? <p className="note">{note}</p> : null}
       <div className="scroll tall">
         <table>
           <thead>
@@ -231,7 +241,12 @@ export function EntriesPanel({ entries }: { entries: EntryRow[] }) {
             {rows.map((entry) => {
               const run = entry.last_run;
               const task = entry.last_doctor_task;
-              const taskActive = TASK_ACTIVE.has(task?.status ?? "");
+              // Still waiting while the latest run/task is the one seen at click time.
+              const runQueued =
+                entry.id in pendingRun && (run?.id ?? null) === pendingRun[entry.id];
+              const taskQueued = entry.id in pendingTask && task?.id !== pendingTask[entry.id];
+              const taskActive = taskQueued || TASK_ACTIVE.has(task?.status ?? "");
+              const rowMessage = rowNote[entry.id];
               return (
                 <tr key={entry.id}>
                   <td title={entry.id}>
@@ -245,6 +260,11 @@ export function EntriesPanel({ entries }: { entries: EntryRow[] }) {
                     <div className="muted small">{entry.website ?? entry.id}</div>
                   </td>
                   <td title={run?.error ?? run?.failure_class ?? ""}>
+                    {runQueued ? (
+                      <div title="Execution requested; the run appears once the worker picks it up">
+                        <StatusBadge value="queued" /> <span className="muted small">execution requested</span>
+                      </div>
+                    ) : null}
                     {run ? (
                       <>
                         <Link href={`/runs/${encodeURIComponent(run.id)}`}>
@@ -260,7 +280,11 @@ export function EntriesPanel({ entries }: { entries: EntryRow[] }) {
                     )}
                   </td>
                   <td title={task?.last_error ?? ""}>
-                    {task ? (
+                    {taskQueued ? (
+                      <div title="Doctor task created; it shows here with the next refresh">
+                        <StatusBadge value="queued" /> <span className="muted small">sent to the Doctor</span>
+                      </div>
+                    ) : task ? (
                       <>
                         <Link href={`/tasks/${encodeURIComponent(task.id)}`}>
                           <StatusBadge value={task.status} />
@@ -285,7 +309,7 @@ export function EntriesPanel({ entries }: { entries: EntryRow[] }) {
                   <td>
                     <button
                       className="action"
-                      disabled={!entry.scraper_release}
+                      disabled={!entry.scraper_release || runQueued}
                       title={
                         entry.scraper_release
                           ? "Run this entry's scraper now (deterministic, no LLM)"
@@ -309,6 +333,14 @@ export function EntriesPanel({ entries }: { entries: EntryRow[] }) {
                     >
                       doctor
                     </button>
+                    {rowMessage ? (
+                      <div className={rowMessage.error ? "error" : "muted small"}>
+                        {rowMessage.text}{" "}
+                        <button className="link-button" title="Dismiss" onClick={() => note(entry.id, null)}>
+                          ✕
+                        </button>
+                      </div>
+                    ) : null}
                   </td>
                 </tr>
               );
