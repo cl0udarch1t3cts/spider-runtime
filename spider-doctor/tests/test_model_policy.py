@@ -70,3 +70,13 @@ def test_budget_fallback_accessor() -> None:
     assert budget_fallback({"budget_fallback_model": ""}) is None
     assert budget_fallback({}) is None
     assert budget_fallback(None) is None
+
+
+def test_codex_model_is_recognised_regardless_of_case() -> None:
+    choice = resolve_model(
+        {"default_model": "GPT-6.2-Sol"}, task_id="t", attempt=1, codex_model="gpt-6.2-sol"
+    )
+
+    assert choice.budget_gated
+    assert choice.model == "gpt-6.2-sol"
+    assert choice.provider == "doctor-codex"

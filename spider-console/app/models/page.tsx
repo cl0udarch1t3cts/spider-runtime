@@ -73,8 +73,11 @@ function ModelPicker({
       />
     );
   }
-  const current = value.trim();
-  const unknown = current !== "" && !broker.models.some((model) => model.name === current);
+  // Names match regardless of case, as in the broker: show the broker's spelling.
+  const typed = value.trim();
+  const match = broker.models.find((model) => model.name.toLowerCase() === typed.toLowerCase());
+  const current = match ? match.name : typed;
+  const unknown = current !== "" && !match;
   return (
     <span>
       <select

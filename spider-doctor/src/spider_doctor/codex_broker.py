@@ -64,6 +64,17 @@ class BrokerSettings:
     def models(self) -> dict[str, dict[str, str]]:
         return self.model_registry or {self.allowed_model: {"upstream": "codex"}}
 
+    def lookup(self, requested: object) -> tuple[str, dict[str, str]] | None:
+        """The registry name and entry for a requested model, ignoring case
+        (``GPT-6.2-Sol`` and ``gpt-6.2-sol`` are one model); None if unknown."""
+        if not isinstance(requested, str):
+            return None
+        models = self.models()
+        if requested in models:
+            return requested, models[requested]
+        matches = [name for name in models if name.casefold() == requested.casefold()]
+        return (matches[0], models[matches[0]]) if len(matches) == 1 else None
+
 
 class RateWindow:
     def __init__(self, limit: int) -> None:
@@ -250,9 +261,27 @@ def create_app(
             payload = json.loads(body)
         except json.JSONDecodeError:
             return None, None, JSONResponse({"error": "invalid JSON"}, status_code=400)
-        entry = settings.models().get(payload.get("model")) if isinstance(payload, dict) else None
-        if entry is None or entry.get("upstream") != upstream_name:
-            return None, None, JSONResponse({"error": "model not allowed"}, status_code=403)
+        requested = payload.get("model") if isinstance(payload, dict) else None
+        found = settings.lookup(requested)
+        if found is None or found[1].get("upstream") != upstream_name:
+            allowed = [f"{name} ({entry['upstream']})" for name, entry in settings.models().items()]
+            logger.warning(
+                "refused model %r on the %s route; allowed: %s",
+                requested,
+                upstream_name,
+                ", ".join(allowed),
+            )
+            return (
+                None,
+                None,
+                JSONResponse(
+                    {"error": "model not allowed", "model": requested, "allowed": allowed},
+                    status_code=403,
+                ),
+            )
+        name, entry = found
+        # Forward the registry's spelling, never the caller's casing.
+        payload["model"] = name
         return payload, entry, None
 
     async def responses(request: Request) -> Response:

@@ -35,9 +35,11 @@ class ModelChoice:
 
 
 def _choice(model: str, codex_model: str, reason: str) -> ModelChoice:
-    gated = model == codex_model
+    # Model names are case-insensitive (the broker matches them the same way);
+    # the subscription model keeps its configured spelling.
+    gated = model.casefold() == codex_model.casefold()
     return ModelChoice(
-        model=model,
+        model=codex_model if gated else model,
         provider=CODEX_PROVIDER if gated else OPENROUTER_PROVIDER,
         budget_gated=gated,
         reason=reason,

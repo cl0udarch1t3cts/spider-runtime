@@ -499,3 +499,40 @@ def test_models_without_registry_is_the_single_codex_model() -> None:
         response = client.get("/models", headers={"authorization": "Bearer scoped-client-token"})
 
     assert response.json()["models"] == [{"name": "gpt-5.4", "upstream": "codex"}]
+
+
+def test_model_names_match_regardless_of_case_and_forward_the_broker_spelling() -> None:
+    captured = {}
+
+    def upstream(request: httpx.Request) -> httpx.Response:
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(200, stream=httpx.ByteStream(b'{"id":"ok"}'))
+
+    with broker_client(upstream) as client:
+        response = client.post(
+            "/v1/responses",
+            headers={"authorization": "Bearer scoped-client-token"},
+            json={"model": "GPT-5.4", "input": "hello"},
+        )
+
+    assert response.status_code == 200
+    assert captured["body"]["model"] == "gpt-5.4"
+
+
+def test_refusal_names_the_model_and_what_is_allowed() -> None:
+    def must_not_run(_request):
+        raise AssertionError("upstream must not be called")
+
+    with broker_client(must_not_run) as client:
+        response = client.post(
+            "/v1/responses",
+            headers={"authorization": "Bearer scoped-client-token"},
+            json={"model": "gpt-6.2-sol", "input": "hello"},
+        )
+
+    assert response.status_code == 403
+    assert response.json() == {
+        "error": "model not allowed",
+        "model": "gpt-6.2-sol",
+        "allowed": ["gpt-5.4 (codex)"],
+    }
