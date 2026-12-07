@@ -569,11 +569,11 @@ Once the cause of a failure is fixed (for example after `make reauth` for a
 `usage probe returned HTTP 401` broker), send the affected tasks back to the
 Doctor from the console's **Tasks** page:
 
-- **One task:** the `retry` button on a row whose status is `exhausted`,
+- **One task:** the `requeue` button on a row whose status is `exhausted`,
   `failed`, `no_website` or `human_review_required`. The task is queued again
   with a fresh attempt budget at priority 60, ahead of the normal queue.
 - **All tasks of a status:** filter the list to `exhausted` or `failed` (and
-  optionally to one entry), click `retry all …` to preview, then `confirm`.
+  optionally to one entry), click `requeue all …` to preview, then `confirm`.
   Nothing changes until you confirm.
 
 The Executor API behind it (`POST /api/v1/doctor-tasks/{id}/retry`, and

@@ -74,7 +74,7 @@ function TasksView() {
   });
 
   const retryOne = async (task: DoctorTask) => {
-    setNote(`retrying ${task.entry_id ?? task.id}…`);
+    setNote(`requeueing ${task.entry_id ?? task.id}…`);
     try {
       const response = await fetch(`/api/task-retry/${encodeURIComponent(task.id)}`, {
         method: "POST",
@@ -83,7 +83,7 @@ function TasksView() {
       setNote(
         response.ok
           ? `${task.entry_id}: task queued again with a fresh attempt budget (priority 60)`
-          : `${task.entry_id}: not retried — ${errorText(body, response.status)}`,
+          : `${task.entry_id}: not requeued — ${errorText(body, response.status)}`,
       );
       reload();
     } catch (exc) {
@@ -93,7 +93,7 @@ function TasksView() {
 
   const previewBulk = async () => {
     setPreview(null);
-    setNote(`checking which ${status} tasks can be retried…`);
+    setNote(`checking which ${status} tasks can be requeued…`);
     try {
       const response = await fetch("/api/tasks-retry", {
         method: "POST",
@@ -109,7 +109,7 @@ function TasksView() {
       setPreview(outcome);
       const skipped = skippedSummary(outcome.skipped);
       setNote(
-        `${outcome.retryable.length} ${status} tasks can be retried` +
+        `${outcome.retryable.length} ${status} tasks can be requeued` +
           (skipped ? `; skipped: ${skipped}` : ""),
       );
     } catch (exc) {
@@ -118,7 +118,7 @@ function TasksView() {
   };
 
   const applyBulk = async () => {
-    setNote(`retrying ${preview?.retryable.length ?? 0} tasks…`);
+    setNote(`requeueing ${preview?.retryable.length ?? 0} tasks…`);
     setPreview(null);
     try {
       const response = await fetch("/api/tasks-retry", {
@@ -233,7 +233,7 @@ function TasksView() {
                     title="Requeue these tasks with a fresh attempt budget (uses LLM budget when claimed)"
                     onClick={applyBulk}
                   >
-                    confirm: retry {preview.retryable.length}
+                    confirm: requeue {preview.retryable.length}
                   </button>
                   <button
                     className="chip"
@@ -248,10 +248,10 @@ function TasksView() {
               ) : (
                 <button
                   className="action"
-                  title={`Preview a retry of all ${status} tasks${entry ? " of this entry" : ""}; nothing is changed until you confirm`}
+                  title={`Preview a requeue of all ${status} tasks${entry ? " of this entry" : ""}; nothing is changed until you confirm`}
                   onClick={previewBulk}
                 >
-                  retry all {status}…
+                  requeue all {status}…
                 </button>
               )
             ) : null}
@@ -341,7 +341,7 @@ function TasksView() {
                         title="Send this task back to the Doctor with a fresh attempt budget, ahead of the normal queue (uses LLM budget when claimed)"
                         onClick={() => retryOne(task)}
                       >
-                        retry
+                        requeue
                       </button>
                     ) : null}
                   </td>

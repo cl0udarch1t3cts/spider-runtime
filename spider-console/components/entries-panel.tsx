@@ -157,7 +157,7 @@ export function EntriesPanel({ entries }: { entries: EntryRow[] }) {
         setNote(`${entry.id}: already has an active ${body.type} task (${body.status})`);
       } else if (body?.status === "human_review_required") {
         setNote(
-          `${entry.id}: repair budget used up — the task waits for human review; retry it on the Tasks page`,
+          `${entry.id}: repair budget used up — the task waits for human review; requeue it on the Tasks page`,
         );
       } else {
         setNote(`${entry.id}: ${body?.type} task ${body?.status ?? "queued"}`);
