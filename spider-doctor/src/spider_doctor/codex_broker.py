@@ -482,7 +482,7 @@ def main() -> None:
         openrouter_key = Path(key_file).read_text().strip() or None
     settings = BrokerSettings(
         client_token=token_file.read_text().strip(),
-        allowed_model=os.environ.get("SPIDER_BROKER_ALLOWED_MODEL", "gpt-5.4"),
+        allowed_model=os.environ.get("SPIDER_BROKER_ALLOWED_MODEL", "gpt-6.2-sol"),
         max_concurrent_requests=int(os.environ.get("SPIDER_BROKER_MAX_CONCURRENT", "2")),
         requests_per_minute=int(os.environ.get("SPIDER_BROKER_REQUESTS_PER_MINUTE", "20")),
         model_registry=model_registry,

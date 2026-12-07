@@ -54,9 +54,9 @@ run_task_hermes config set providers.doctor-openrouter.api http://spider-doctor-
 run_task_hermes config set providers.doctor-openrouter.transport chat_completions
 run_task_hermes config set providers.doctor-openrouter.key_cmd 'cat /task/proxy-token'
 run_task_hermes config set providers.doctor-codex.key_cmd 'cat /task/proxy-token'
-run_task_hermes config set providers.doctor-codex.default_model "${SPIDER_DOCTOR_MODEL:-gpt-5.4}"
+run_task_hermes config set providers.doctor-codex.default_model "${SPIDER_DOCTOR_MODEL:-gpt-6.2-sol}"
 run_task_hermes config set model.provider custom:doctor-codex
-run_task_hermes config set model.default "${SPIDER_DOCTOR_MODEL:-gpt-5.4}"
+run_task_hermes config set model.default "${SPIDER_DOCTOR_MODEL:-gpt-6.2-sol}"
 run_task_hermes config check
 
 # Stock Hermes seeds a non-secret .env template at container bootstrap. It is

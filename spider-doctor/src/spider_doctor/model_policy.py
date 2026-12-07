@@ -5,9 +5,9 @@ console can edit it without a redeploy:
 
     {
       "rules": [{"attempt": 1, "model": "qwen3-coder:free"},
-                {"attempt": 2, "model": "gpt-5.4"}],
-      "split": [{"model": "gpt-5.4", "weight": 50}, ...],
-      "default_model": "gpt-5.4",
+                {"attempt": 2, "model": "gpt-6.2-sol"}],
+      "split": [{"model": "gpt-6.2-sol", "weight": 50}, ...],
+      "default_model": "gpt-6.2-sol",
       "budget_fallback_model": "deepseek-r1:free"
     }
 

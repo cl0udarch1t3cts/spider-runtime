@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     hermes_image: str | None = None
     # The subscription-priced model served by the codex upstream; policy-routed
     # alternatives (ADR-008) are not budget-gated.
-    model: str = "gpt-5.4"
+    model: str = "gpt-6.2-sol"
     proxy_token_file: Path | None = None
     docker_binary: str = "docker"
     docker_network: str = "spider-doctor-egress"

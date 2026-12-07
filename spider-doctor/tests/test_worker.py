@@ -583,7 +583,7 @@ def test_broken_policy_provider_degrades_to_codex_model(tmp_path: Path) -> None:
     result = worker.process_one()
 
     assert result is not None
-    assert launcher.kwargs == {"model": "gpt-5.4", "provider": "doctor-codex"}
+    assert launcher.kwargs == {"model": "gpt-6.2-sol", "provider": "doctor-codex"}
 
 
 def test_no_website_finding_after_turn_limit_is_retried_not_terminal(tmp_path: Path) -> None:

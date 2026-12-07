@@ -102,7 +102,7 @@ class DoctorWorker:
         budget_retry_after: timedelta = timedelta(minutes=30),
         pause_check: Callable[[], bool] | None = None,
         model_policy: Callable[[], dict | None] | None = None,
-        codex_model: str = "gpt-5.4",
+        codex_model: str = "gpt-6.2-sol",
         verifier: ScraperVerifier | None = None,
     ) -> None:
         self.repository = repository
