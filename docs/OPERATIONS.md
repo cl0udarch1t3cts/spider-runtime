@@ -543,9 +543,11 @@ tolerates banners, code fences, and commentary around the JSON; a task that
 still fails this way usually hit the turn limit (`SPIDER_DOCTOR_AGENT_MAX_TURNS`)
 or gave up without writing the file.
 
-`Hermes Doctor container exited 1: [hermes] WARNING ...` with an attempt of
-only a few seconds usually means the model request itself was refused; the
-refusal is at the end of `hermes-stdout.log`. Seen 2026-09-05: the Codex
+`Hermes Doctor container exited 1: ...` with an attempt of only a few
+seconds usually means the model request itself was refused. The error starts
+with the end of Hermes' stdout, where the refusal is, followed by `stderr:`
+and stderr's tail (mostly bootstrap warnings); both streams are kept whole
+in `hermes-stdout.log` / `hermes-stderr.log`. Seen 2026-09-05: the Codex
 backend answering `The 'gpt-5.4' model is not supported when using Codex with
 a ChatGPT account.` for every subscription-routed attempt, which exhausted
 each task on its second attempt. Recovery: `make requeue-codex-rejected`

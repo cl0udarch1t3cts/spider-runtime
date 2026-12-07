@@ -268,3 +268,64 @@ def test_run_without_model_override_copies_config_verbatim(tmp_path: Path) -> No
 
     task_config = yaml.safe_load((task_file.parent / "hermes-home" / "config.yaml").read_text())
     assert task_config == {"model": {"default": "gpt-5.4"}}
+
+
+def test_failed_run_reports_the_end_of_stdout_first(tmp_path: Path) -> None:
+    # Seen live: stderr carries only Hermes' bootstrap warnings, while the
+    # refusal that ended the run is the last stdout line. last_error keeps
+    # the first 4000 characters, so the stdout tail must lead.
+    home, workspace, task_file, output = make_inputs(tmp_path)
+    fake = executable(
+        tmp_path,
+        "import sys\n"
+        "if len(sys.argv) > 1 and sys.argv[1] == 'rm': raise SystemExit(0)\n"
+        "sys.stderr.write('[hermes] WARNING: container entrypoint is not PID 1\\n' * 200)\n"
+        "print('bundled skill\\n' * 500, end='')\n"
+        "print(\"HTTP 400: The 'gpt-5.4' model is not supported when using Codex with a ChatGPT account.\")\n"
+        "raise SystemExit(1)\n",
+    )
+    launcher = DockerHermesLauncher(
+        LauncherConfig(
+            image=DIGEST,
+            hermes_home=home,
+            docker_binary=str(fake),
+            timeout_seconds=5,
+            verify_network_policy=False,
+        )
+    )
+
+    with pytest.raises(RuntimeError) as failure:
+        launcher.run(task(), workspace=workspace, task_file=task_file, output_dir=output)
+
+    message = str(failure.value)
+    assert message.startswith("Hermes Doctor container exited 1: ")
+    head = message[:4000 - len("RuntimeError: ")]
+    assert "HTTP 400: The 'gpt-5.4' model is not supported" in head
+    assert message.index("HTTP 400") < message.index("stderr:")
+    assert "WARNING: container entrypoint is not PID 1" in message
+    assert len(message) <= 3900
+    # The full streams stay on disk for post-mortems.
+    assert "bundled skill" in (output / "hermes-stdout.log").read_text()
+
+
+def test_failed_run_without_stdout_reports_stderr(tmp_path: Path) -> None:
+    home, workspace, task_file, output = make_inputs(tmp_path)
+    fake = executable(
+        tmp_path,
+        "import sys\n"
+        "if len(sys.argv) > 1 and sys.argv[1] == 'rm': raise SystemExit(0)\n"
+        "sys.stderr.write('fatal: config missing\\n')\n"
+        "raise SystemExit(2)\n",
+    )
+    launcher = DockerHermesLauncher(
+        LauncherConfig(
+            image=DIGEST,
+            hermes_home=home,
+            docker_binary=str(fake),
+            timeout_seconds=5,
+            verify_network_policy=False,
+        )
+    )
+
+    with pytest.raises(RuntimeError, match=r"exited 2: stderr: fatal: config missing"):
+        launcher.run(task(), workspace=workspace, task_file=task_file, output_dir=output)

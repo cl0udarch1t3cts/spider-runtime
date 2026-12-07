@@ -428,8 +428,9 @@ class DockerHermesLauncher:
             (output_dir / "hermes-stdout.log").write_bytes(stdout)
             (output_dir / "hermes-stderr.log").write_bytes(stderr)
             if return_code != 0:
-                message = stderr.decode("utf-8", errors="replace")[-4000:]
-                raise RuntimeError(f"Hermes Doctor container exited {return_code}: {message}")
+                raise RuntimeError(
+                    f"Hermes Doctor container exited {return_code}: {_failure_tails(stdout, stderr)}"
+                )
             if result_file.exists():
                 metadata = result_file.lstat()
                 if not stat.S_ISREG(metadata.st_mode) or metadata.st_size > max_output_bytes:
@@ -518,6 +519,29 @@ _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 _TURN_LIMIT_MARKER = re.compile(
     r"reached (the )?(maximum|iteration) (iterations|limit)", re.IGNORECASE
 )
+
+
+def _tail(stream: bytes, limit: int) -> str:
+    text = stream.decode("utf-8", errors="replace").strip()
+    if len(text) <= limit:
+        return text
+    cut = text[-limit:]
+    # Start at a line boundary when one is close, so the tail reads cleanly.
+    newline = cut.find("\n")
+    return "…" + (cut[newline + 1 :] if 0 <= newline < 200 else cut)
+
+
+def _failure_tails(stdout: bytes, stderr: bytes, budget: int = 3800) -> str:
+    """Stdout tail first, then stderr's: last_error keeps only the first 4000
+    characters, and Hermes prints the reason a run ended (e.g. a provider
+    refusal) at the end of stdout while stderr holds bootstrap warnings."""
+    out = _tail(stdout, 1500)
+    parts = [out] if out else []
+    remaining = budget - sum(len(part) for part in parts) - len("stderr: ") - 3
+    err = _tail(stderr, max(remaining, 0))
+    if err:
+        parts.append(f"stderr: {err}")
+    return " | ".join(parts) or "(no output)"
 
 
 def _excerpt(content: str, head: int = 400, tail: int = 400) -> str:
