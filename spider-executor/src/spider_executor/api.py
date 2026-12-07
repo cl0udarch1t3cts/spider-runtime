@@ -35,6 +35,7 @@ class Control(Protocol):
     ) -> list[dict]: ...
     def get_run_log(self, run_id: str) -> dict | None: ...
     def request_repair(self, run_id: str) -> dict | None: ...
+    def request_doctor(self, entry_id: str) -> dict | None: ...
     def retry_doctor_task(self, task_id: str) -> dict | None: ...
     def retry_doctor_tasks(
         self, selection: RetrySelection, *, apply: bool, priority: int | None = None
@@ -74,6 +75,23 @@ class RegisterResponse(BaseModel):
     operation: str
 
 
+class EntryRunSummary(BaseModel):
+    id: str
+    status: str | None = None
+    failure_class: str | None = None
+    error: str | None = None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+
+
+class EntryTaskSummary(BaseModel):
+    id: str
+    type: str | None = None
+    status: str | None = None
+    last_error: str | None = None
+    updated_at: datetime | None = None
+
+
 class EntryView(BaseModel):
     id: str
     businessname: str | None = None
@@ -83,6 +101,16 @@ class EntryView(BaseModel):
     created_at: datetime | None = None
     updated_at: datetime | None = None
     last_scraped_at: datetime | None = None
+    last_run: EntryRunSummary | None = None
+    last_doctor_task: EntryTaskSummary | None = None
+
+
+class EntryDoctorView(BaseModel):
+    task_id: str
+    entry_id: str | None = None
+    type: str | None = None
+    status: str | None = None
+    created: bool
 
 
 class DoctorLeaseView(BaseModel):
@@ -282,6 +310,19 @@ def create_app(control: Control) -> FastAPI:
     @app.get("/api/v1/entries", response_model=list[EntryView])
     def list_entries() -> list[dict]:
         return control.list_entries()
+
+    @app.post(
+        "/api/v1/entries/{entry_id}/doctor", response_model=EntryDoctorView, status_code=202
+    )
+    def request_doctor(entry_id: str) -> dict:
+        """Create or repair this entry's scraper (or return its active task)."""
+        try:
+            outcome = control.request_doctor(entry_id)
+        except (ValueError, RuntimeError) as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        if outcome is None:
+            raise HTTPException(status_code=404, detail="entry not found")
+        return outcome
 
     @app.get("/api/v1/runs", response_model=list[RunView])
     def list_recent_runs(

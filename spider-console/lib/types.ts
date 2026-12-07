@@ -42,6 +42,25 @@ export interface EntryRow {
   scraper_release: string | null;
   updated_at: string | null;
   last_scraped_at: string | null;
+  last_run?: EntryRunSummary | null;
+  last_doctor_task?: EntryTaskSummary | null;
+}
+
+export interface EntryRunSummary {
+  id: string;
+  status: string | null;
+  failure_class: string | null;
+  error: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface EntryTaskSummary {
+  id: string;
+  type: string | null;
+  status: string | null;
+  last_error: string | null;
+  updated_at: string | null;
 }
 
 export interface Overview {

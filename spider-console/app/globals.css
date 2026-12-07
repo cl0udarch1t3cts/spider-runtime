@@ -791,3 +791,29 @@ h2.panel-head .spacer {
   min-width: 0;
   margin-left: 0.8rem;
 }
+
+/* Entries panel filters (main page). */
+.filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 12px;
+}
+
+.filter-select {
+  background: #0a0e14;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  padding: 0.3rem 0.4rem;
+  font-size: 12px;
+}
+
+.filter-select:focus {
+  outline: none;
+  border-color: var(--brand);
+}
+
+.small {
+  font-size: 11px;
+}

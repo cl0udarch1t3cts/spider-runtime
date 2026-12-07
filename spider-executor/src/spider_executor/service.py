@@ -574,12 +574,22 @@ class MongoControlService:
         if run is None or not run.get("entry_id"):
             return None
         entry_id = run["entry_id"]
-        self.ensure_doctor_task(
-            entry_id,
-            run_id,
-            run.get("failure_class") or "OPERATOR_REQUESTED",
-            [str(error) for error in run.get("errors") or []] or ["operator requested repair"],
-        )
+        errors = [str(error) for error in run.get("errors") or []]
+        failure_class = run.get("failure_class")
+        try:
+            claimable = FailureClass(failure_class).doctor_eligible
+        except ValueError:
+            claimable = False
+        if not claimable:
+            # The Doctor only claims repairs of code-level failures. An
+            # operator decision overrides that; the run's own class stays
+            # visible in the task's errors.
+            errors = [
+                f"operator requested repair; run failure class: {failure_class or 'none'}",
+                *errors,
+            ]
+            failure_class = FailureClass.OPERATOR_REQUESTED.value
+        self.ensure_doctor_task(entry_id, run_id, failure_class, errors)
         task = self.db.doctor_tasks.find_one({"active_key": entry_id})
         if task is None:
             return {"task_id": None, "entry_id": entry_id, "status": "unknown"}
@@ -645,6 +655,52 @@ class MongoControlService:
             "reason": refused["reason"],
         }
 
+    def request_doctor(self, entry_id: str) -> dict | None:
+        """Operator trigger for one entry: create a scraper or repair it.
+
+        Without an activated scraper this is a create task (as on
+        registration); with one, a repair of the entry's latest run. An
+        entry that already has an active Doctor task gets that task back
+        instead of a duplicate.
+        """
+        entry = self.db.entries.find_one({"_id": entry_id})
+        if entry is None:
+            return None
+        active = self.db.doctor_tasks.find_one({"active_key": entry_id})
+        if active is not None:
+            return self._doctor_request_view(active, created=False)
+        if not entry.get("scraper_release"):
+            businessname = entry.get("businessname")
+            address = entry.get("address")
+            if not businessname or not address:
+                raise ValueError("entry has no business name and address to build a scraper from")
+            registration = self.register(entry_id, businessname, address)
+            task = self.db.doctor_tasks.find_one({"_id": registration["task_id"]})
+        else:
+            latest = self.db.execution_runs.find_one(
+                {"entry_id": entry_id}, sort=[("started_at", DESCENDING)]
+            )
+            if latest is None:
+                raise ValueError(
+                    "entry has a scraper but no execution run to repair yet; "
+                    "trigger an execution first"
+                )
+            self.request_repair(str(latest["_id"]))
+            task = self.db.doctor_tasks.find_one({"active_key": entry_id})
+        if task is None:
+            raise RuntimeError("Doctor task was not created")
+        return self._doctor_request_view(task, created=True)
+
+    @staticmethod
+    def _doctor_request_view(task: dict, *, created: bool) -> dict:
+        return {
+            "task_id": str(task["_id"]),
+            "entry_id": task.get("entry_id"),
+            "type": task.get("type"),
+            "status": task.get("status"),
+            "created": created,
+        }
+
     def doctor_task_count(self) -> int:
         return self.db.doctor_tasks.count_documents({})
 
@@ -703,6 +759,60 @@ class MongoControlService:
                 ]
             )
         }
+        # Latest run and latest Doctor task per entry, projected to the few
+        # fields the list shows (runs carry log tails; never group $$ROOT).
+        last_runs = {
+            item["_id"]: {
+                "id": str(item["run_id"]),
+                "status": item.get("status"),
+                "failure_class": item.get("failure_class"),
+                "error": (item.get("errors") or [None])[0],
+                "started_at": item.get("started_at"),
+                "finished_at": item.get("finished_at"),
+            }
+            for item in self.db.execution_runs.aggregate(
+                [
+                    {"$match": {"entry_id": {"$type": "string"}}},
+                    {"$sort": {"started_at": DESCENDING}},
+                    {
+                        "$group": {
+                            "_id": "$entry_id",
+                            "run_id": {"$first": "$_id"},
+                            "status": {"$first": "$status"},
+                            "failure_class": {"$first": "$failure_class"},
+                            "errors": {"$first": "$errors"},
+                            "started_at": {"$first": "$started_at"},
+                            "finished_at": {"$first": "$finished_at"},
+                        }
+                    },
+                ]
+            )
+        }
+        last_tasks = {
+            item["_id"]: {
+                "id": str(item["task_id"]),
+                "type": item.get("type"),
+                "status": item.get("status"),
+                "last_error": item.get("last_error"),
+                "updated_at": item.get("updated_at"),
+            }
+            for item in self.db.doctor_tasks.aggregate(
+                [
+                    {"$match": {"entry_id": {"$type": "string"}}},
+                    {"$sort": {"updated_at": DESCENDING}},
+                    {
+                        "$group": {
+                            "_id": "$entry_id",
+                            "task_id": {"$first": "$_id"},
+                            "type": {"$first": "$type"},
+                            "status": {"$first": "$status"},
+                            "last_error": {"$first": "$last_error"},
+                            "updated_at": {"$first": "$updated_at"},
+                        }
+                    },
+                ]
+            )
+        }
         # View dicts, not Entry models: pre-contract entry documents lack
         # entry_id/businessname and must still be listable.
         return [
@@ -715,6 +825,8 @@ class MongoControlService:
                 "created_at": document.get("created_at"),
                 "updated_at": document.get("updated_at"),
                 "last_scraped_at": last_scraped.get(str(document["_id"])),
+                "last_run": last_runs.get(str(document["_id"])),
+                "last_doctor_task": last_tasks.get(str(document["_id"])),
             }
             for document in self.db.entries.find().sort("updated_at", DESCENDING)
         ]

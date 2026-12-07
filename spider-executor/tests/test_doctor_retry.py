@@ -125,10 +125,11 @@ def test_skips_repair_the_doctor_never_claims(service) -> None:
     add(service, "op", type_="repair", failure_class="OPERATOR_REQUESTED")
     add(service, "bug", type_="repair", failure_class="SCRAPER_EXCEPTION")
 
+    # Operator-requested repairs are claimable (FailureClass.OPERATOR_REQUESTED).
     assert preview(service, RetrySelection(all=True)) == {
         "bug": None,
+        "op": None,
         "net": "repair failure class NETWORK_TIMEOUT is never claimed by the Doctor",
-        "op": "repair failure class OPERATOR_REQUESTED is never claimed by the Doctor",
     }
 
 
@@ -234,3 +235,15 @@ def test_single_retry_reports_why_it_refused(service) -> None:
     assert service.retry_doctor_task("old", now=NOW)["reason"] == (
         "entry business-1 already has active task new (queued)"
     )
+
+
+def test_retries_a_task_that_holds_its_own_entry_slot(service) -> None:
+    # The repair budget parks a task as human_review_required while it keeps
+    # the entry's active_key; retrying it must not count as "changed".
+    add(service, "parked", status="human_review_required", type_="repair",
+        failure_class="SCRAPER_EXCEPTION", active_key="parked")
+
+    outcome = service.retry_doctor_task("parked", now=NOW)
+
+    assert outcome["retried"] is True
+    assert service.db.doctor_tasks.find_one({"_id": "parked"})["status"] == "queued"

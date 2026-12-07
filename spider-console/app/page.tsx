@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { EntriesPanel } from "@/components/entries-panel";
 import { useOverview } from "@/components/overview-provider";
 import { Ago } from "@/components/ago";
 import { StatusBadge } from "@/components/status-badge";
@@ -235,22 +236,6 @@ export default function OverviewPage() {
   const budget = usage && !usage.error ? usage.budget : null;
   const openrouter = usage && !usage.error ? (usage.openrouter ?? null) : null;
   const live = tasks.filter(isLive);
-  // A failed task is only a problem while it is the entry's latest word:
-  // an exhausted create superseded by a later successful one is history.
-  const latestTaskByEntry = new Map<string, string>();
-  for (const task of tasks) {
-    const key = task.entry_id ?? task.id;
-    if (!latestTaskByEntry.has(key)) latestTaskByEntry.set(key, task.id);
-  }
-  const problems = tasks
-    .filter(
-      (task) =>
-        task.last_error &&
-        task.status !== "succeeded" &&
-        !isLive(task) &&
-        latestTaskByEntry.get(task.entry_id ?? task.id) === task.id,
-    )
-    .slice(0, 8);
   const recentRuns = runs.slice(0, 10);
 
   return (
@@ -569,54 +554,9 @@ export default function OverviewPage() {
         )}
       </section>
 
-      {problems.length ? (
-        <section className="panel wide">
-          <h2>Needs attention</h2>
-          <div className="scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>entry</th>
-                  <th>status</th>
-                  <th title="Model of the latest attempt">model</th>
-                  <th>att</th>
-                  <th title="Why this task's most recent attempt failed; retries overwrite it. Each create/repair cycle is its own task row, so an entry can have several">error</th>
-                  <th title="Time since the Doctor last touched this task: claimed it, finished an attempt, or changed its status">last activity</th>
-                </tr>
-              </thead>
-              <tbody>
-                {problems.map((task) => (
-                  <tr key={task.id}>
-                    <td title={task.id}>
-                      {task.entry_id ? (
-                        <Link
-                          className="link"
-                          href={`/entries/${encodeURIComponent(task.entry_id)}`}
-                        >
-                          {task.entry_id}
-                        </Link>
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                    <td>
-                      <StatusBadge value={task.status} />
-                    </td>
-                    <td className="muted">{task.model ?? "—"}</td>
-                    <td>
-                      {task.attempts}/{task.max_attempts}
-                    </td>
-                    <td className="err-cell" title={task.last_error ?? ""}>
-                      {task.last_error}
-                    </td>
-                    <td><Ago iso={task.updated_at} /></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      ) : null}
+      <Suspense fallback={<p className="muted">loading entries…</p>}>
+        <EntriesPanel entries={executor.entries ?? []} />
+      </Suspense>
     </div>
   );
 }

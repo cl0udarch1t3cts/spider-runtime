@@ -16,6 +16,9 @@ class MongoDoctorTaskRepository:
         "OUTPUT_SCHEMA_FAILURE",
         "SEMANTIC_VALIDATION_FAILURE",
         "IDENTITY_MISMATCH",
+        # Console "doctor" on a run or entry: an operator decision, claimed
+        # whatever the run's own failure was (spider_executor FailureClass).
+        "OPERATOR_REQUESTED",
     )
 
     def __init__(self, collection: Collection) -> None:

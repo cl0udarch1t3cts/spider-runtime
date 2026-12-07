@@ -221,6 +221,19 @@ def test_claim_ignores_noneligible_operational_failure() -> None:
     assert MongoDoctorTaskRepository(collection).claim("doctor-1") is None
 
 
+def test_claim_takes_operator_requested_repair() -> None:
+    # An operator sent this entry to the Doctor from the console; the run's
+    # own failure (e.g. a timeout) is not one the Doctor would pick up alone.
+    collection = mongomock.MongoClient().spider.doctor_tasks
+    document = queued_task("operator")
+    document["failure_class"] = "OPERATOR_REQUESTED"
+    collection.insert_one(document)
+
+    claimed = MongoDoctorTaskRepository(collection).claim("doctor-1")
+
+    assert claimed is not None and claimed.id == "operator"
+
+
 def test_release_requeues_without_consuming_the_attempt() -> None:
     collection = mongomock.MongoClient().spider.doctor_tasks
     collection.insert_one(queued_task("deferred"))

@@ -42,6 +42,9 @@ class FailureClass(StrEnum):
     SANDBOX_TIMEOUT = "SANDBOX_TIMEOUT"
     INACTIVE_ENTRY = "INACTIVE_ENTRY"
     UNKNOWN = "UNKNOWN"
+    # Never produced by run classification: an operator asked the Doctor to
+    # repair an entry whose run failure (if any) is not one it claims itself.
+    OPERATOR_REQUESTED = "OPERATOR_REQUESTED"
 
     @property
     def doctor_eligible(self) -> bool:
@@ -50,6 +53,7 @@ class FailureClass(StrEnum):
             FailureClass.OUTPUT_SCHEMA_FAILURE,
             FailureClass.SEMANTIC_VALIDATION_FAILURE,
             FailureClass.IDENTITY_MISMATCH,
+            FailureClass.OPERATOR_REQUESTED,
         }
 
 

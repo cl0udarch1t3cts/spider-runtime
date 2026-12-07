@@ -161,7 +161,13 @@ def apply_retry(
                 {
                     "_id": task["_id"],
                     "status": task.get("status"),
-                    "active_key": {"$exists": False},
+                    # Either no active slot, or the task holds its own
+                    # entry's slot (human_review_required from the repair
+                    # budget keeps it).
+                    "$or": [
+                        {"active_key": {"$exists": False}},
+                        {"active_key": task["entry_id"]},
+                    ],
                 },
                 {"$set": set_values, "$push": {"retries": audit}},
             )

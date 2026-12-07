@@ -121,6 +121,28 @@ export async function requestRepair(runId: string): Promise<{
   };
 }
 
+// Create the entry's scraper, or repair it from its latest run; an entry
+// with an active Doctor task gets that task back.
+export async function requestEntryDoctor(entryId: string): Promise<{
+  ok: boolean;
+  status: number;
+  body: unknown;
+}> {
+  const response = await fetch(
+    `${EXECUTOR_API_URL}/api/v1/entries/${encodeURIComponent(entryId)}/doctor`,
+    {
+      method: "POST",
+      cache: "no-store",
+      signal: AbortSignal.timeout(15_000),
+    },
+  );
+  return {
+    ok: response.ok,
+    status: response.status,
+    body: await response.json().catch(() => null),
+  };
+}
+
 export async function retryDoctorTask(taskId: string): Promise<{
   ok: boolean;
   status: number;
