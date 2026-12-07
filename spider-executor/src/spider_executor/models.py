@@ -7,13 +7,10 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field, StringConstraints
 
-# Upstream IDs are base64url-style and may start with "-"/"_" or contain inner
-# spaces. Forbidden: a leading dot (dotfiles, ".."), an edge space, "/" anywhere
-# - the ID becomes a single path segment under scrapers/ and tests/fixtures/.
-EntryId = Annotated[
-    str,
-    Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-](?:[A-Za-z0-9 ._-]*[A-Za-z0-9._-])?$"),
-]
+# The record schema is shared with the Doctor; re-exported here so executor
+# code keeps importing it from spider_executor.models.
+from spider_contract import EntryId, ScrapedField, ScrapedRecord, ValidationResult
+
 BusinessName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=256)]
 BusinessAddress = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
 
@@ -76,26 +73,6 @@ class ExecutionJob(BaseModel):
     scraper_release: str | None = None
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
-
-
-class ScrapedField(BaseModel):
-    value: Any = None
-    source: str | None = None
-
-
-class ScrapedRecord(BaseModel):
-    entry_id: EntryId
-    website: str | None = None
-    fetched_at: datetime = Field(default_factory=utcnow)
-    fields: dict[str, ScrapedField]
-    errors: list[str] = Field(default_factory=list)
-
-
-class ValidationResult(BaseModel):
-    valid: bool
-    non_null_field_count: int
-    errors: list[str] = Field(default_factory=list)
-    warnings: list[str] = Field(default_factory=list)
 
 
 class EntryValidation(BaseModel):

@@ -8,6 +8,7 @@ Monorepo for the spider platform runtime (merged from formerly standalone repos,
 
 - `spider-executor/` — deterministic, **LLM-free** production runtime: registration API, MongoDB control plane, worker, sandboxed scraper runner.
 - `spider-doctor/` — trusted dispatcher that creates/repairs scrapers by launching one disposable, stock Hermes (LLM) container per task.
+- `spider-contract/` — shared library (record schema, `validate_record`, the Doctor-result → entry-contract derivation). Both services depend on it as a uv path dependency; Docker builds get it as the named build context `spider-contract`. Change validation rules here, never in one service only.
 - `docs/` — arc42 `ARCHITECTURE.md`, `OPERATIONS.md` (authoritative runbook), `VM_SETUP.md`, `TODO.md`.
 
 The scrapers themselves live in the **separate sibling repo** `spider-scripts` (expected at `../spider-scripts` relative to this repo's root). The Doctor clones and commits into it; the Executor mounts it read-only (compose default `../../spider-scripts` from inside `spider-executor/`). Per-service agent rules exist in `spider-executor/AGENTS.md` and `spider-doctor/README.md` — read them before changing that service.
@@ -17,7 +18,7 @@ The scrapers themselves live in the **separate sibling repo** `spider-scripts` (
 Both services use `uv` (never system pip) and Python ≥3.12. Run commands from inside the service directory:
 
 ```bash
-cd spider-executor   # or spider-doctor
+cd spider-executor   # or spider-doctor, spider-contract
 uv sync --frozen --dev
 uv run pytest                          # full suite
 uv run pytest tests/test_service.py -q # one file

@@ -5,10 +5,12 @@ on:
     branches: [main]
     paths:
       - "spider-executor/**"
+      - "spider-contract/**"
       - ".github/workflows/executor-test.yml"
   pull_request:
     paths:
       - "spider-executor/**"
+      - "spider-contract/**"
       - ".github/workflows/executor-test.yml"
 
 permissions:
@@ -29,7 +31,7 @@ jobs:
           enable-cache: true
       - run: uv sync --frozen --dev
       - run: uv run pytest
-      - run: docker build -t spider-executor:test .
+      - run: docker build --build-context spider-contract=../spider-contract -t spider-executor:test .
       - name: Validate Compose and real MongoDB behavior
         run: |
           trap 'docker compose down -v' EXIT

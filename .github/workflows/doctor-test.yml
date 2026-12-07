@@ -5,10 +5,12 @@ on:
     branches: [main]
     paths:
       - "spider-doctor/**"
+      - "spider-contract/**"
       - ".github/workflows/doctor-test.yml"
   pull_request:
     paths:
       - "spider-doctor/**"
+      - "spider-contract/**"
       - ".github/workflows/doctor-test.yml"
 
 permissions:

@@ -6,6 +6,11 @@ scraper once, exactly the way the Executor will (``python -m core.run``), in a
 disposable, credential-free container on the egress network, and refuses to
 publish unless the run produced a clean record whose non-null values carry
 provenance from the business's own website.
+
+On top of those Doctor-only rules, the record must also pass the Executor's
+own acceptance check (``spider_contract.validate_record``) against the
+expectations the Executor will derive when it activates this result. A
+scraper the Executor would reject is never published.
 """
 
 from __future__ import annotations
@@ -18,6 +23,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
+
+from pydantic import ValidationError
+from spider_contract import RecordExpectations, ScrapedRecord, validate_record
 
 
 class VerificationError(ValueError):
@@ -111,6 +119,28 @@ def evaluate_record(record: Any, *, entry_id: str, website: str | None) -> dict[
     }
 
 
+def check_executor_acceptance(record: Any, expectations: RecordExpectations) -> None:
+    """Refuse a record the Executor would reject in production.
+
+    Same schema, same function, same expectations as the Executor's worker,
+    so a published scraper cannot fail there on validation alone.
+    """
+    try:
+        parsed = ScrapedRecord.model_validate(record)
+    except ValidationError as exc:
+        first = exc.errors()[0] if exc.errors() else {}
+        where = ".".join(str(part) for part in first.get("loc", ()))
+        raise VerificationError(
+            f"record does not match the Executor's record schema at {where or 'record'}: "
+            f"{first.get('msg', exc)}"
+        ) from exc
+    result = validate_record(parsed, expectations)
+    if not result.valid:
+        raise VerificationError(
+            f"the Executor would reject this record: {'; '.join(result.errors)[:600]}"
+        )
+
+
 class DockerScraperVerifier:
     """Run ``core.run`` for one entry in a hardened throwaway container."""
 
@@ -158,7 +188,14 @@ class DockerScraperVerifier:
             f"--entry-id={entry_id}",
         ]
 
-    def verify(self, workspace: Path, entry_id: str, *, output_dir: Path) -> dict[str, Any]:
+    def verify(
+        self,
+        workspace: Path,
+        entry_id: str,
+        *,
+        output_dir: Path,
+        expectations: RecordExpectations,
+    ) -> dict[str, Any]:
         meta_file = workspace / "scrapers" / entry_id / "meta.json"
         if not meta_file.is_file():
             raise VerificationError("scrapers/<entry_id>/meta.json is missing")
@@ -198,7 +235,8 @@ class DockerScraperVerifier:
         summary = evaluate_record(record, entry_id=entry_id, website=website)
         if completed.returncode != 0:
             raise VerificationError(f"live run exited {completed.returncode}")
-        return summary
+        check_executor_acceptance(record, expectations)
+        return {**summary, "executor_expectations": expectations.model_dump(mode="json")}
 
     def _remove_container(self, entry_id: str) -> None:
         subprocess.run(

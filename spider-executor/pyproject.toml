@@ -16,8 +16,12 @@ dependencies = [
   "pymongo>=4.13",
   "pypdf>=4.0",
   "requests>=2.31",
+  "spider-contract",
   "uvicorn>=0.35",
 ]
+
+[tool.uv.sources]
+spider-contract = { path = "../spider-contract", editable = true }
 
 [dependency-groups]
 dev = [

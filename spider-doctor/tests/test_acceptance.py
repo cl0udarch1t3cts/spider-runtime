@@ -29,7 +29,7 @@ class RepairingAgent:
 
 
 class AcceptingVerifier:
-    def verify(self, workspace, entry_id, *, output_dir):
+    def verify(self, workspace, entry_id, *, output_dir, expectations):
         return {"website": "https://example.ch/", "fields_found": ["PHONE"], "sources": []}
 
 

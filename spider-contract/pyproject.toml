@@ -1,0 +1,22 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "spider-contract"
+version = "0.1.0"
+description = "Record schema and validation rules shared by spider-executor and spider-doctor"
+requires-python = ">=3.12"
+dependencies = [
+  "pydantic>=2.11",
+]
+
+[dependency-groups]
+dev = [
+  "pytest>=8.4",
+  "ruff>=0.12",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"

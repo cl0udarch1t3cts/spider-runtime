@@ -653,6 +653,23 @@ wheels = [
 ]
 
 [[package]]
+name = "spider-contract"
+version = "0.1.0"
+source = { editable = "../spider-contract" }
+dependencies = [
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "pydantic", specifier = ">=2.11" }]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "pytest", specifier = ">=8.4" },
+    { name = "ruff", specifier = ">=0.12" },
+]
+
+[[package]]
 name = "spider-executor"
 version = "0.1.0"
 source = { editable = "." }
@@ -665,6 +682,7 @@ dependencies = [
     { name = "pymongo" },
     { name = "pypdf" },
     { name = "requests" },
+    { name = "spider-contract" },
     { name = "uvicorn" },
 ]
 
@@ -685,6 +703,7 @@ requires-dist = [
     { name = "pymongo", specifier = ">=4.13" },
     { name = "pypdf", specifier = ">=4.0" },
     { name = "requests", specifier = ">=2.31" },
+    { name = "spider-contract", editable = "../spider-contract" },
     { name = "uvicorn", specifier = ">=0.35" },
 ]
 

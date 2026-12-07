@@ -19,8 +19,10 @@ RUN case "$SPIDER_EXECUTOR_UID:$SPIDER_EXECUTOR_GID" in \
         --home-dir /app --no-create-home --shell /usr/sbin/nologin spider
 WORKDIR /app
 COPY --from=ghcr.io/astral-sh/uv:0.8.22 /uv /usr/local/bin/uv
+# Shared record schema and validation (named build context, see compose).
+COPY --from=spider-contract . /spider-contract
 COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-dev --no-install-project
+RUN uv sync --frozen --no-dev --no-install-project --no-editable
 COPY src ./src
 COPY README.md AGENTS.md ./
 RUN mkdir -p /srv/spider/artifacts /srv/spider/repositories && chown -R spider:spider /app /srv/spider

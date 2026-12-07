@@ -325,3 +325,35 @@ def test_handoff_copies_builder_model_and_provider_to_the_entry() -> None:
     entry = service.db.entries.find_one({"_id": "business-m"})
     assert entry["scraper_model"] == "qwen3-coder"
     assert entry["scraper_provider"] == "openrouter"
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        {"website": "https://www.example.com/", "extracted_fields": ["NAME"], "null_fields": ["JOBS"]},
+        {"official_website": "https://example.com/", "live_run_fields": {"NAME": "X", "MENU": None}},
+        {"homepage": "https://example.com/contact"},
+        {"summary": "no website and no field lists"},
+    ],
+)
+def test_doctor_publish_gate_predicts_the_activated_expectations(metadata) -> None:
+    # The Doctor checks a candidate against expectations_after_activation()
+    # before publishing. That prediction must equal what the worker enforces
+    # after this service activates the result; otherwise the publish gate and
+    # production disagree and every such scraper bounces back as a repair.
+    from spider_contract import effective_expectations, expectations_after_activation
+
+    service = MongoControlService(mongomock.MongoClient().spider, release_provider=lambda: "b" * 40)
+    registration = service.register("business-123", "Example AG", "Bern")
+    entry_before = service.db.entries.find_one({"_id": "business-123"})
+    result = {"commit_sha": COMMIT_SHA, "metadata": metadata}
+    service.db.doctor_tasks.update_one(
+        {"_id": registration["task_id"]}, {"$set": {"status": "succeeded", "result": result}}
+    )
+    predicted = expectations_after_activation(result, entry_before)
+
+    assert service.consume_doctor_handoff(registration["task_id"]) is not None
+
+    entry = service.get_entry("business-123")
+    enforced = effective_expectations(entry.validation.model_dump(), entry.website)
+    assert predicted == enforced

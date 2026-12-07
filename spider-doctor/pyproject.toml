@@ -12,11 +12,15 @@ dependencies = [
   "pydantic-settings>=2.10",
   "pymongo>=4.13",
   "PyYAML>=6.0",
+  "spider-contract",
   # Match the pinned stock Hermes v2026.8.18 broker base image exactly.
   "httpx==0.28.1",
   "starlette==1.3.1",
   "uvicorn==0.41.0",
 ]
+
+[tool.uv.sources]
+spider-contract = { path = "../spider-contract", editable = true }
 
 [dependency-groups]
 dev = [

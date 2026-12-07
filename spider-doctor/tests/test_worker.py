@@ -72,9 +72,11 @@ class FakeVerifier:
     def __init__(self, error: str | None = None) -> None:
         self.error = error
         self.calls: list[tuple[Path, str]] = []
+        self.expectations = []
 
-    def verify(self, workspace, entry_id, *, output_dir):
+    def verify(self, workspace, entry_id, *, output_dir, expectations):
         self.calls.append((workspace, entry_id))
+        self.expectations.append(expectations)
         if self.error:
             raise VerificationError(self.error)
         return {"website": "https://example.ch/", "fields_found": ["PHONE"], "sources": ["https://example.ch/"]}
@@ -677,3 +679,64 @@ def test_missing_verifier_refuses_to_publish(tmp_path: Path) -> None:
     assert result.status == DoctorStatus.FAILED
     assert repository.candidate is None
     assert "no scraper verifier" in repository.failed[2]
+
+
+class EntryEvidence(FakeEvidence):
+    def __init__(self, entry: dict) -> None:
+        self.entry = entry
+
+    def load(self, task):
+        return {**super().load(task), "entry": self.entry}
+
+
+class ClaimingLauncher(FakeLauncher):
+    def __init__(self, metadata: dict) -> None:
+        self.metadata = metadata
+
+    def run(self, task, **kwargs):
+        result = super().run(task, **kwargs)
+        result.metadata = dict(self.metadata)
+        return result
+
+
+def _worker(tmp_path: Path, evidence, launcher, verifier) -> DoctorWorker:
+    return DoctorWorker(
+        FakeRepository(running_task()),
+        evidence,
+        FakeWorkspace(tmp_path / "workspace"),
+        launcher,
+        FakePublisher(),
+        verifier=verifier,
+        worker_id="doctor-1",
+        task_root=tmp_path / "tasks",
+    )
+
+
+def test_publish_gate_checks_the_rules_the_executor_will_derive(tmp_path: Path) -> None:
+    verifier = FakeVerifier()
+    launcher = ClaimingLauncher(
+        {"website": "https://www.example.ch/", "extracted_fields": ["NAME", "PHONE"], "null_fields": ["MENU"]}
+    )
+    worker = _worker(tmp_path, EntryEvidence({"website": None}), launcher, verifier)
+
+    worker.process_one()
+
+    (rules,) = verifier.expectations
+    assert rules.required_fields == ["NAME", "PHONE"]
+    assert rules.minimum_non_null_fields == 2
+    assert rules.allowed_source_hosts == ["www.example.ch"]
+
+
+def test_publish_gate_keeps_the_entry_rules_when_the_agent_reports_no_fields(tmp_path: Path) -> None:
+    verifier = FakeVerifier()
+    entry = {
+        "website": "https://example.ch/",
+        "validation": {"required_fields": ["NAME"], "minimum_non_null_fields": 1},
+    }
+    worker = _worker(tmp_path, EntryEvidence(entry), ClaimingLauncher({}), verifier)
+
+    worker.process_one()
+
+    (rules,) = verifier.expectations
+    assert rules.required_fields == ["NAME"]
+    assert rules.allowed_source_hosts == ["example.ch"]

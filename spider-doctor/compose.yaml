@@ -83,6 +83,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      additional_contexts:
+        spider-contract: ../spider-contract
       args:
         SPIDER_DOCTOR_UID: ${SPIDER_DOCTOR_UID}
         SPIDER_DOCTOR_GID: ${SPIDER_DOCTOR_GID}

@@ -3,12 +3,11 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from typing import Protocol
-from urllib.parse import urlparse
+from spider_contract import effective_expectations, validate_record
 
 from spider_executor.artifacts import LocalArtifactStore
 from spider_executor.failure import classify_runner_failure
 from spider_executor.models import ExecutionRun, FailureClass, JobStatus, RunnerResult
-from spider_executor.validation import RecordExpectations, validate_record
 
 
 # Bounded scraper-log excerpt kept on each run document.
@@ -126,11 +125,7 @@ class ExecutorWorker:
                     )
                 ],
             )
-        expectation_data = entry.validation.model_dump()
-        if not expectation_data["allowed_source_hosts"]:
-            host = urlparse(entry.website).hostname
-            expectation_data["allowed_source_hosts"] = [host] if host else []
-        expectations = RecordExpectations.model_validate(expectation_data)
+        expectations = effective_expectations(entry.validation.model_dump(), entry.website)
         if result.exit_code != 0:
             errors = result.record.errors or [result.stderr or f"runner exited {result.exit_code}"]
             return self._fail(

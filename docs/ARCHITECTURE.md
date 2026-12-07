@@ -287,6 +287,11 @@ publish unless the run is error-free and every extracted value carries a
 provenance URL on the business's verified website. A scraper written from
 assumptions about a site the agent could not fetch never reaches `spider-scripts`.
 
+The gate also applies the Executor's own acceptance check (`validate_record`
+from the shared `spider-contract` package) against the expectations the
+Executor will derive when it activates the result, so a published scraper
+cannot be rejected by production validation and bounce back as a repair.
+
 #### Git publisher
 
 - Stages only files authorized for the current `entry_id`.

@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 
 import pytest
+from spider_contract import RecordExpectations
 
 from spider_doctor.verifier import (
     DockerScraperVerifier,
@@ -12,6 +13,8 @@ from spider_doctor.verifier import (
 )
 
 SITE = "https://example-restaurant.ch/"
+# The Executor's rules for an entry without a field contract.
+ANY_RULES = RecordExpectations(allowed_source_hosts=["example-restaurant.ch"])
 
 
 def record(**overrides):
@@ -126,7 +129,7 @@ def test_verify_accepts_a_clean_live_run_and_keeps_the_transcript(tmp_path: Path
     verifier = DockerScraperVerifier(VerifierConfig(image="img", docker_binary=docker))
     output_dir = tmp_path / "result"
 
-    summary = verifier.verify(_workspace(tmp_path), "example", output_dir=output_dir)
+    summary = verifier.verify(_workspace(tmp_path), "example", output_dir=output_dir, expectations=ANY_RULES)
 
     assert summary["fields_found"] == ["PHONE"]
     assert "PHONE" in (output_dir / "verify-stdout.log").read_text()
@@ -139,7 +142,7 @@ def test_verify_rejects_a_failed_live_run_with_the_runner_error(tmp_path: Path) 
     verifier = DockerScraperVerifier(VerifierConfig(image="img", docker_binary=docker))
 
     with pytest.raises(VerificationError, match="fetch failed"):
-        verifier.verify(_workspace(tmp_path), "example", output_dir=tmp_path / "result")
+        verifier.verify(_workspace(tmp_path), "example", output_dir=tmp_path / "result", expectations=ANY_RULES)
 
 
 def test_verify_rejects_output_that_is_not_a_record(tmp_path: Path) -> None:
@@ -147,11 +150,47 @@ def test_verify_rejects_output_that_is_not_a_record(tmp_path: Path) -> None:
     verifier = DockerScraperVerifier(VerifierConfig(image="img", docker_binary=docker))
 
     with pytest.raises(VerificationError, match="without a JSON record: Traceback: boom"):
-        verifier.verify(_workspace(tmp_path), "example", output_dir=tmp_path / "result")
+        verifier.verify(_workspace(tmp_path), "example", output_dir=tmp_path / "result", expectations=ANY_RULES)
 
 
 def test_verify_rejects_when_meta_is_missing(tmp_path: Path) -> None:
     verifier = DockerScraperVerifier(VerifierConfig(image="img", docker_binary="/bin/false"))
 
     with pytest.raises(VerificationError, match="meta.json is missing"):
-        verifier.verify(tmp_path / "empty", "example", output_dir=tmp_path / "result")
+        verifier.verify(tmp_path / "empty", "example", output_dir=tmp_path / "result", expectations=ANY_RULES)
+
+
+def test_verify_rejects_a_run_the_executor_would_reject(tmp_path: Path) -> None:
+    # The agent claimed PHONE and EMAIL, so the Executor will require both.
+    # A live run that only finds PHONE passes the Doctor's own rules but would
+    # fail in production and bounce straight back as a repair task.
+    docker = _fake_docker(tmp_path, "printf '%s\\n' '" + json.dumps(record()) + "'\n")
+    verifier = DockerScraperVerifier(VerifierConfig(image="img", docker_binary=docker))
+    rules = RecordExpectations(
+        required_fields=["PHONE", "EMAIL"],
+        minimum_non_null_fields=2,
+        allowed_source_hosts=["example-restaurant.ch"],
+    )
+
+    with pytest.raises(VerificationError, match="Executor would reject") as error:
+        verifier.verify(_workspace(tmp_path), "example", output_dir=tmp_path / "result", expectations=rules)
+    assert "required field EMAIL is null" in str(error.value)
+
+
+def test_verify_rejects_a_record_outside_the_shared_schema(tmp_path: Path) -> None:
+    broken = record(fetched_at="last tuesday")
+    docker = _fake_docker(tmp_path, "printf '%s\\n' '" + json.dumps(broken) + "'\n")
+    verifier = DockerScraperVerifier(VerifierConfig(image="img", docker_binary=docker))
+
+    with pytest.raises(VerificationError, match="record schema"):
+        verifier.verify(_workspace(tmp_path), "example", output_dir=tmp_path / "result", expectations=ANY_RULES)
+
+
+def test_verify_summary_names_the_executor_rules_it_passed(tmp_path: Path) -> None:
+    docker = _fake_docker(tmp_path, "printf '%s\\n' '" + json.dumps(record()) + "'\n")
+    verifier = DockerScraperVerifier(VerifierConfig(image="img", docker_binary=docker))
+    rules = RecordExpectations(required_fields=["PHONE"], minimum_non_null_fields=1)
+
+    summary = verifier.verify(_workspace(tmp_path), "example", output_dir=tmp_path / "result", expectations=rules)
+
+    assert summary["executor_expectations"]["required_fields"] == ["PHONE"]

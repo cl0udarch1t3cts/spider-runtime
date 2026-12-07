@@ -10,6 +10,8 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any, Protocol
 
+from spider_contract import RecordExpectations, expectations_after_activation
+
 from spider_doctor.budget import BudgetDecision
 from spider_doctor.model_policy import budget_fallback, resolve_model
 from spider_doctor.models import DoctorResult, DoctorStatus, DoctorTask
@@ -65,7 +67,14 @@ class Launcher(Protocol):
 
 
 class ScraperVerifier(Protocol):
-    def verify(self, workspace: Path, entry_id: str, *, output_dir: Path) -> dict[str, Any]: ...
+    def verify(
+        self,
+        workspace: Path,
+        entry_id: str,
+        *,
+        output_dir: Path,
+        expectations: RecordExpectations,
+    ) -> dict[str, Any]: ...
 
 
 class Publisher(Protocol):
@@ -282,9 +291,17 @@ class DoctorWorker:
             # provenance from the business's own site may be published.
             if self.verifier is None:
                 raise RuntimeError("no scraper verifier is configured; refusing to publish")
+            # The rules the Executor will enforce once it activates this
+            # result: the agent's field claims become required fields there.
+            expectations = expectations_after_activation(
+                result.model_dump(mode="json"), evidence.get("entry")
+            )
             try:
                 verification = self.verifier.verify(
-                    workspace, task.entry_id, output_dir=output_dir
+                    workspace,
+                    task.entry_id,
+                    output_dir=output_dir,
+                    expectations=expectations,
                 )
             except VerificationError as exc:
                 raise RuntimeError(f"publish gate rejected the scraper: {exc}") from exc

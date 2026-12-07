@@ -24,6 +24,8 @@ RUN case "$SPIDER_DOCTOR_UID:$SPIDER_DOCTOR_GID" in \
     && chmod 0755 /home/doctor
 
 WORKDIR /opt/spider-doctor
+# Shared record schema and validation (named build context, see compose).
+COPY --from=spider-contract . /opt/spider-contract
 COPY pyproject.toml uv.lock README.md ./
 COPY src ./src
 RUN uv sync --frozen --no-dev --no-editable

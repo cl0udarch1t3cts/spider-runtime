@@ -11,6 +11,8 @@ from pymongo import ASCENDING, DESCENDING
 from pymongo.database import Database
 from pymongo.errors import PyMongoError
 
+from spider_contract import entry_contract_from_doctor_result
+
 from spider_executor.jobs import MongoJobRepository
 from spider_executor.models import (
     Artifact,
@@ -41,68 +43,6 @@ def _decode(model_type, document: dict | None, *, id_field: bool = False):
     else:
         data.pop("_id", None)
     return model_type.model_validate(data)
-
-
-_METADATA_WEBSITE_KEYS = ("website", "official_website", "official_site", "homepage", "url")
-
-
-def _doctor_entry_contract(result: dict) -> dict:
-    """Best-effort extraction from free-form Hermes result metadata.
-
-    The metadata dict is agent-authored and its shape varies between runs;
-    activation must never be blocked by it. A usable website and a complete,
-    valid field contract are applied when present, everything else is ignored.
-    """
-    metadata = result.get("metadata")
-    if metadata is None:
-        return {}
-    if not isinstance(metadata, dict):
-        raise RuntimeError("Doctor result metadata must be an object")
-    website = None
-    parsed = None
-    for key in _METADATA_WEBSITE_KEYS:
-        candidate = metadata.get(key)
-        candidate_parsed = urlparse(candidate) if isinstance(candidate, str) else None
-        if (
-            candidate_parsed is not None
-            and candidate_parsed.scheme in {"http", "https"}
-            and candidate_parsed.hostname
-        ):
-            website = candidate
-            parsed = candidate_parsed
-            break
-    extracted = metadata.get("extracted_fields")
-    null_fields = metadata.get("null_fields")
-    live_run_fields = metadata.get("live_run_fields")
-    if (
-        not isinstance(extracted, list)
-        and not isinstance(null_fields, list)
-        and isinstance(live_run_fields, dict)
-    ):
-        extracted = [name for name, value in live_run_fields.items() if value is not None]
-        null_fields = [name for name, value in live_run_fields.items() if value is None]
-    contract: dict = {}
-    if website is not None:
-        contract["website"] = website
-    field_name = re.compile(r"^[A-Z][A-Z0-9_]{0,127}$")
-    if (
-        website is not None
-        and isinstance(extracted, list)
-        and isinstance(null_fields, list)
-        and extracted
-        and all(isinstance(value, str) and field_name.fullmatch(value) for value in extracted)
-        and all(isinstance(value, str) and field_name.fullmatch(value) for value in null_fields)
-        and len(extracted) == len(set(extracted))
-        and len(null_fields) == len(set(null_fields))
-        and not set(extracted) & set(null_fields)
-    ):
-        contract["validation"] = {
-            "required_fields": extracted,
-            "allowed_null_fields": null_fields,
-            "minimum_non_null_fields": len(extracted),
-            "allowed_source_hosts": [parsed.hostname.lower()],
-        }
-    return contract
 
 
 class MongoControlService:
@@ -317,7 +257,7 @@ class MongoControlService:
         commit_sha = result.get("commit_sha")
         if not isinstance(commit_sha, str) or re.fullmatch(r"[0-9a-fA-F]{40}", commit_sha) is None:
             return None
-        entry_contract = _doctor_entry_contract(result)
+        entry_contract = entry_contract_from_doctor_result(result)
         commit_sha = commit_sha.lower()
         entry_id = task["entry_id"]
 
@@ -340,7 +280,7 @@ class MongoControlService:
             persisted_sha = persisted_result.get("commit_sha")
             if not isinstance(persisted_sha, str) or persisted_sha.lower() != commit_sha:
                 return None
-            if _doctor_entry_contract(persisted_result) != entry_contract:
+            if entry_contract_from_doctor_result(persisted_result) != entry_contract:
                 raise RuntimeError("Doctor result metadata changed during handoff")
             entry_updates = {
                 "scraper_release": commit_sha,

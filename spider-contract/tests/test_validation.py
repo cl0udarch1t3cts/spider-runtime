@@ -1,5 +1,4 @@
-from spider_executor.models import ScrapedRecord
-from spider_executor.validation import RecordExpectations, validate_record
+from spider_contract import RecordExpectations, ScrapedRecord, validate_record
 
 
 def record(fields: dict) -> ScrapedRecord:

@@ -36,6 +36,8 @@ services:
   api:
     build:
       context: .
+      additional_contexts:
+        spider-contract: ../spider-contract
       args:
         SPIDER_EXECUTOR_UID: ${SPIDER_EXECUTOR_UID:-1000}
         SPIDER_EXECUTOR_GID: ${SPIDER_EXECUTOR_GID:-1000}
@@ -55,6 +57,8 @@ services:
   runtime-init:
     build:
       context: .
+      additional_contexts:
+        spider-contract: ../spider-contract
       args:
         SPIDER_EXECUTOR_UID: ${SPIDER_EXECUTOR_UID:-1000}
         SPIDER_EXECUTOR_GID: ${SPIDER_EXECUTOR_GID:-1000}
@@ -79,6 +83,8 @@ services:
   worker:
     build:
       context: .
+      additional_contexts:
+        spider-contract: ../spider-contract
       args:
         SPIDER_EXECUTOR_UID: ${SPIDER_EXECUTOR_UID:-1000}
         SPIDER_EXECUTOR_GID: ${SPIDER_EXECUTOR_GID:-1000}
@@ -116,6 +122,8 @@ services:
   runner:
     build:
       context: .
+      additional_contexts:
+        spider-contract: ../spider-contract
       args:
         SPIDER_EXECUTOR_UID: ${SPIDER_EXECUTOR_UID:-1000}
         SPIDER_EXECUTOR_GID: ${SPIDER_EXECUTOR_GID:-1000}
