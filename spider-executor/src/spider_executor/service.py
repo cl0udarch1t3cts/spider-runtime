@@ -13,6 +13,13 @@ from pymongo.errors import PyMongoError
 
 from spider_contract import entry_contract_from_doctor_result
 
+from spider_executor.doctor_retry import (
+    RETRYABLE_STATUSES,
+    RetrySelection,
+    apply_retry,
+    plan_retry,
+)
+from spider_executor.doctor_retry import _summary as _retry_summary
 from spider_executor.jobs import MongoJobRepository
 from spider_executor.models import (
     Artifact,
@@ -580,6 +587,62 @@ class MongoControlService:
             "task_id": str(task["_id"]),
             "entry_id": entry_id,
             "status": task.get("status"),
+        }
+
+    # --- operator retry of Doctor tasks ---------------------------------------
+
+    def retry_doctor_tasks(
+        self,
+        selection: RetrySelection,
+        *,
+        apply: bool,
+        now: datetime | None = None,
+        priority: int | None = None,
+    ) -> dict:
+        """Preview (``apply=False``) or requeue Doctor tasks; see doctor_retry."""
+        now = now or datetime.now(UTC)
+        retryable, skipped = plan_retry(self.db.doctor_tasks, selection)
+        retried: list[dict] = []
+        lost: list[dict] = []
+        if apply:
+            retried, lost = apply_retry(
+                self.db.doctor_tasks, retryable, now=now, priority=priority
+            )
+        return {
+            "dry_run": not apply,
+            "retryable": [_retry_summary(task) for task in retryable],
+            "skipped": [_retry_summary(task, task["_reason"]) for task in skipped],
+            "retried": [_retry_summary(task) for task in retried],
+            "lost": [
+                _retry_summary(task, "task changed before it could be requeued") for task in lost
+            ],
+        }
+
+    def retry_doctor_task(self, task_id: str, *, now: datetime | None = None) -> dict | None:
+        """Per-task retry: any terminal failure status, at raised priority."""
+        task = self.db.doctor_tasks.find_one({"_id": task_id}, {"entry_id": 1, "status": 1})
+        if task is None:
+            return None
+        status = task.get("status")
+        entry_id = task.get("entry_id")
+        if status not in RETRYABLE_STATUSES:
+            reason = f"status {status} is never retried"
+            return {"task_id": task_id, "entry_id": entry_id, "status": status, "retried": False, "reason": reason}
+        outcome = self.retry_doctor_tasks(
+            RetrySelection(task_ids=(task_id,), statuses=RETRYABLE_STATUSES),
+            apply=True,
+            now=now,
+            priority=60,
+        )
+        if outcome["retried"]:
+            return {"task_id": task_id, "entry_id": entry_id, "status": "queued", "retried": True, "reason": None}
+        refused = (outcome["skipped"] or outcome["lost"])[0]
+        return {
+            "task_id": task_id,
+            "entry_id": entry_id,
+            "status": status,
+            "retried": False,
+            "reason": refused["reason"],
         }
 
     def doctor_task_count(self) -> int:

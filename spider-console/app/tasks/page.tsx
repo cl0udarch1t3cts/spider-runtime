@@ -16,6 +16,40 @@ import {
 } from "@/lib/types";
 import { replaceParam } from "@/lib/url-state";
 
+// Mirrors the Executor's spider_executor.doctor_retry rules.
+const RETRYABLE = new Set(["exhausted", "failed", "no_website", "human_review_required"]);
+const BULK_RETRYABLE = new Set(["exhausted", "failed"]);
+
+interface RetryTask {
+  task_id: string;
+  entry_id: string | null;
+  reason: string | null;
+}
+
+interface RetryOutcome {
+  dry_run: boolean;
+  retryable: RetryTask[];
+  skipped: RetryTask[];
+  retried: RetryTask[];
+  lost: RetryTask[];
+}
+
+function errorText(body: unknown, status: number): string {
+  const value = body as { detail?: unknown; error?: unknown } | null;
+  return String(value?.detail ?? value?.error ?? `HTTP ${status}`);
+}
+
+function skippedSummary(skipped: RetryTask[]): string {
+  if (!skipped.length) return "";
+  const reasons = new Map<string, number>();
+  for (const task of skipped) {
+    // Group "entry X already has …" style reasons by their generic part.
+    const key = (task.reason ?? "unknown").replace(/^entry \S+ /, "entry ");
+    reasons.set(key, (reasons.get(key) ?? 0) + 1);
+  }
+  return [...reasons.entries()].map(([reason, count]) => `${count}× ${reason}`).join("; ");
+}
+
 function TasksView() {
   const { data, error } = useOverview();
   const search = useSearchParams();
@@ -26,6 +60,93 @@ function TasksView() {
   const [tasksError, setTasksError] = useState<string | null>(null);
 
   const counts = data?.executor.stats?.doctor_tasks ?? {};
+  const [note, setNote] = useState<string | null>(null);
+  const [preview, setPreview] = useState<RetryOutcome | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const reload = () => setReloadKey((value) => value + 1);
+
+  const bulkSelection = (apply: boolean) => ({
+    statuses: status ? [status] : [],
+    entry_ids: entry ? [entry] : [],
+    all: !entry,
+    limit: 1000,
+    apply,
+  });
+
+  const retryOne = async (task: DoctorTask) => {
+    setNote(`retrying ${task.entry_id ?? task.id}…`);
+    try {
+      const response = await fetch(`/api/task-retry/${encodeURIComponent(task.id)}`, {
+        method: "POST",
+      });
+      const body = await response.json().catch(() => null);
+      setNote(
+        response.ok
+          ? `${task.entry_id}: task queued again with a fresh attempt budget (priority 60)`
+          : `${task.entry_id}: not retried — ${errorText(body, response.status)}`,
+      );
+      reload();
+    } catch (exc) {
+      setNote(`${task.entry_id}: ${String(exc)}`);
+    }
+  };
+
+  const previewBulk = async () => {
+    setPreview(null);
+    setNote(`checking which ${status} tasks can be retried…`);
+    try {
+      const response = await fetch("/api/tasks-retry", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(bulkSelection(false)),
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok) {
+        setNote(errorText(body, response.status));
+        return;
+      }
+      const outcome = body as RetryOutcome;
+      setPreview(outcome);
+      const skipped = skippedSummary(outcome.skipped);
+      setNote(
+        `${outcome.retryable.length} ${status} tasks can be retried` +
+          (skipped ? `; skipped: ${skipped}` : ""),
+      );
+    } catch (exc) {
+      setNote(String(exc));
+    }
+  };
+
+  const applyBulk = async () => {
+    setNote(`retrying ${preview?.retryable.length ?? 0} tasks…`);
+    setPreview(null);
+    try {
+      const response = await fetch("/api/tasks-retry", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(bulkSelection(true)),
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok) {
+        setNote(errorText(body, response.status));
+        return;
+      }
+      const outcome = body as RetryOutcome;
+      const skipped = skippedSummary([...outcome.skipped, ...outcome.lost]);
+      setNote(
+        `${outcome.retried.length} tasks queued again` + (skipped ? `; skipped: ${skipped}` : ""),
+      );
+      reload();
+    } catch (exc) {
+      setNote(String(exc));
+    }
+  };
+
+  // A preview belongs to one filter; changing the filter discards it.
+  useEffect(() => {
+    setPreview(null);
+    setNote(null);
+  }, [status, entry]);
 
   // Server-side filtering: with hundreds of task docs, the newest-200 window
   // for the selected status comes from the API, not from slicing the overview.
@@ -61,7 +182,7 @@ function TasksView() {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [status, entry]);
+  }, [status, entry, reloadKey]);
 
   if (!data && !tasks) {
     return <p className="muted">loading{error ? ` — ${error}` : "…"}</p>;
@@ -97,12 +218,46 @@ function TasksView() {
               </button>
             ) : null}
           </div>
-          <span className="muted">
-            {tasks
-              ? `newest ${tasks.length}${status ? ` ${status}` : ""} shown`
-              : "loading…"}
-          </span>
+          <div className="toolbar-actions">
+            <span className="muted">
+              {tasks
+                ? `newest ${tasks.length}${status ? ` ${status}` : ""} shown`
+                : "loading…"}
+            </span>
+            {status && BULK_RETRYABLE.has(status) ? (
+              preview ? (
+                <>
+                  <button
+                    className="action"
+                    disabled={!preview.retryable.length}
+                    title="Requeue these tasks with a fresh attempt budget (uses LLM budget when claimed)"
+                    onClick={applyBulk}
+                  >
+                    confirm: retry {preview.retryable.length}
+                  </button>
+                  <button
+                    className="chip"
+                    onClick={() => {
+                      setPreview(null);
+                      setNote(null);
+                    }}
+                  >
+                    cancel
+                  </button>
+                </>
+              ) : (
+                <button
+                  className="action"
+                  title={`Preview a retry of all ${status} tasks${entry ? " of this entry" : ""}; nothing is changed until you confirm`}
+                  onClick={previewBulk}
+                >
+                  retry all {status}…
+                </button>
+              )
+            ) : null}
+          </div>
         </div>
+        {note ? <p className="note">{note}</p> : null}
         {tasksError ? <p className="error">{tasksError}</p> : null}
         <div className="scroll tall">
           <table>
@@ -118,6 +273,7 @@ function TasksView() {
                 <th>candidate</th>
                 <th title="Time since the Doctor last touched this task: claimed it, finished an attempt, or changed its status">last activity</th>
                 <th title="Why this task's most recent attempt failed; retries overwrite it. Each create/repair cycle is its own task row, so an entry can have several">error</th>
+                <th></th>
               </tr>
             </thead>
             <tbody>
@@ -177,6 +333,17 @@ function TasksView() {
                     title={task.status === "succeeded" ? "" : (task.last_error ?? "")}
                   >
                     {task.status === "succeeded" ? "—" : (task.last_error ?? "—")}
+                  </td>
+                  <td>
+                    {task.status && RETRYABLE.has(task.status) ? (
+                      <button
+                        className="action"
+                        title="Send this task back to the Doctor with a fresh attempt budget, ahead of the normal queue (uses LLM budget when claimed)"
+                        onClick={() => retryOne(task)}
+                      >
+                        retry
+                      </button>
+                    ) : null}
                   </td>
                 </tr>
               ))}

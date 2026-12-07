@@ -3,6 +3,10 @@
 Read-only Next.js dashboard for the spider platform: live Doctor tasks,
 execution runs, entries, and the subscription budget.
 
+Besides viewing, it offers a few operator actions, all through the Executor
+API: scrape runs, send a run to the Doctor, pause the Doctor, and retry
+failed or exhausted Doctor tasks (Tasks page).
+
 All data comes from HTTP APIs — the console never touches MongoDB directly:
 
 - the Executor API (`/api/v1/stats`, `/api/v1/doctor-tasks`, `/api/v1/runs`,

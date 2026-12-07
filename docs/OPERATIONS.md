@@ -563,6 +563,36 @@ failure, a foreign provenance host, no extracted values). The live run's
 output is kept as `verify-stdout.log` / `verify-stderr.log` next to the Hermes
 transcript. The attempt is retried with that reason in its evidence.
 
+## Retry Doctor tasks
+
+Once the cause of a failure is fixed (for example after `make reauth` for a
+`usage probe returned HTTP 401` broker), send the affected tasks back to the
+Doctor from the console's **Tasks** page:
+
+- **One task:** the `retry` button on a row whose status is `exhausted`,
+  `failed`, `no_website` or `human_review_required`. The task is queued again
+  with a fresh attempt budget at priority 60, ahead of the normal queue.
+- **All tasks of a status:** filter the list to `exhausted` or `failed` (and
+  optionally to one entry), click `retry all …` to preview, then `confirm`.
+  Nothing changes until you confirm.
+
+The Executor API behind it (`POST /api/v1/doctor-tasks/{id}/retry`, and
+`POST /api/v1/doctor-tasks/retry` with a selection that previews unless
+`"apply": true`) also accepts `error_contains` and `since` filters, e.g. on
+the VM:
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/api/v1/doctor-tasks/retry \
+  -H 'Content-Type: application/json' \
+  -d '{"error_contains": "container exited 1", "since": "2026-12-07T06:00:00Z"}'
+# add "apply": true to the JSON once the preview lists the right tasks
+```
+
+A retry never touches `running`, `queued` or `succeeded` tasks, never creates
+a second active task for an entry, and skips repair tasks whose failure class
+the Doctor does not claim (they would wait forever). Each retry is recorded on
+the task in `retries` (time, previous status, attempts and error).
+
 ## Manually enqueue an activated scraper
 
 ```bash

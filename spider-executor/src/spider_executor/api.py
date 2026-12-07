@@ -7,6 +7,7 @@ from uuid import uuid4
 from fastapi import FastAPI, HTTPException, Query, Response, status
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from spider_executor.doctor_retry import DEFAULT_BULK_STATUSES, RetrySelection
 from spider_executor.models import (
     Entry,
     EntryId,
@@ -34,6 +35,10 @@ class Control(Protocol):
     ) -> list[dict]: ...
     def get_run_log(self, run_id: str) -> dict | None: ...
     def request_repair(self, run_id: str) -> dict | None: ...
+    def retry_doctor_task(self, task_id: str) -> dict | None: ...
+    def retry_doctor_tasks(
+        self, selection: RetrySelection, *, apply: bool, priority: int | None = None
+    ) -> dict: ...
     def enqueue_all(self, trigger: str = "console") -> dict: ...
     def enqueue_failing(self, trigger: str = "console") -> dict: ...
     def stats(self) -> dict: ...
@@ -130,6 +135,45 @@ class RepairRequestView(BaseModel):
     task_id: str | None = None
     entry_id: str | None = None
     status: str | None = None
+
+
+class DoctorRetryView(BaseModel):
+    task_id: str
+    entry_id: str | None = None
+    status: str | None = None
+    retried: bool
+    reason: str | None = None
+
+
+class DoctorRetryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    task_ids: list[str] = Field(default_factory=list, max_length=1000)
+    entry_ids: list[str] = Field(default_factory=list, max_length=1000)
+    statuses: list[str] = Field(default_factory=lambda: list(DEFAULT_BULK_STATUSES))
+    error_contains: str | None = Field(default=None, min_length=1, max_length=500)
+    since: datetime | None = None
+    limit: int = Field(default=200, ge=1, le=1000)
+    all: bool = False
+    apply: bool = False
+    priority: int | None = Field(default=None, ge=0, le=100)
+
+
+class DoctorRetryTask(BaseModel):
+    task_id: str
+    entry_id: str | None = None
+    type: str | None = None
+    status: str | None = None
+    last_error: str | None = None
+    reason: str | None = None
+
+
+class DoctorRetryOutcome(BaseModel):
+    dry_run: bool
+    retryable: list[DoctorRetryTask]
+    skipped: list[DoctorRetryTask]
+    retried: list[DoctorRetryTask]
+    lost: list[DoctorRetryTask]
 
 
 class RunLogView(BaseModel):
@@ -267,6 +311,40 @@ def create_app(control: Control) -> FastAPI:
         entry_id: str | None = Query(default=None, min_length=1, max_length=128),
     ) -> list[dict]:
         return control.list_doctor_tasks(limit, status, entry_id)
+
+    @app.post(
+        "/api/v1/doctor-tasks/retry", response_model=DoctorRetryOutcome
+    )
+    def retry_doctor_tasks(request: DoctorRetryRequest) -> dict:
+        """Preview (default) or apply a bulk retry of failed Doctor tasks."""
+        try:
+            selection = RetrySelection(
+                task_ids=tuple(request.task_ids),
+                entry_ids=tuple(request.entry_ids),
+                statuses=tuple(request.statuses),
+                error_contains=request.error_contains,
+                since=request.since,
+                limit=request.limit,
+                all=request.all,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return control.retry_doctor_tasks(
+            selection, apply=request.apply, priority=request.priority
+        )
+
+    @app.post(
+        "/api/v1/doctor-tasks/{task_id}/retry",
+        response_model=DoctorRetryView,
+        status_code=202,
+    )
+    def retry_doctor_task(task_id: str) -> dict:
+        outcome = control.retry_doctor_task(task_id)
+        if outcome is None:
+            raise HTTPException(status_code=404, detail="Doctor task not found")
+        if not outcome["retried"]:
+            raise HTTPException(status_code=409, detail=outcome["reason"])
+        return outcome
 
     @app.get("/api/v1/stats", response_model=OverviewStats)
     def overview_stats() -> dict:

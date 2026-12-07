@@ -121,6 +121,46 @@ export async function requestRepair(runId: string): Promise<{
   };
 }
 
+export async function retryDoctorTask(taskId: string): Promise<{
+  ok: boolean;
+  status: number;
+  body: unknown;
+}> {
+  const response = await fetch(
+    `${EXECUTOR_API_URL}/api/v1/doctor-tasks/${encodeURIComponent(taskId)}/retry`,
+    {
+      method: "POST",
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    },
+  );
+  return {
+    ok: response.ok,
+    status: response.status,
+    body: await response.json().catch(() => null),
+  };
+}
+
+// Bulk retry: a preview unless the body carries apply: true.
+export async function retryDoctorTasks(selection: unknown): Promise<{
+  ok: boolean;
+  status: number;
+  body: unknown;
+}> {
+  const response = await fetch(`${EXECUTOR_API_URL}/api/v1/doctor-tasks/retry`, {
+    method: "POST",
+    cache: "no-store",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(selection),
+    signal: AbortSignal.timeout(30_000),
+  });
+  return {
+    ok: response.ok,
+    status: response.status,
+    body: await response.json().catch(() => null),
+  };
+}
+
 export async function fetchRunLog(runId: string) {
   return executorGet<Record<string, unknown>>(
     `/api/v1/runs/${encodeURIComponent(runId)}/log`,
