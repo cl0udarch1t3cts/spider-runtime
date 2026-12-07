@@ -593,6 +593,16 @@ a second active task for an entry, and skips repair tasks whose failure class
 the Doctor does not claim (they would wait forever). Each retry is recorded on
 the task in `retries` (time, previous status, attempts and error).
 
+### Repair budget
+
+Automatic repairs stop after two per entry (`entries.repair_attempts`): the
+third becomes `human_review_required` instead of `queued`. Operator requests
+are that human review and bypass the cap: the `doctor` button (Overview
+entries panel, Runs page) always queues a repair, and on an entry whose task
+is parked as `human_review_required` it requeues that task. Each request
+still increments `repair_attempts`, and tasks record `requested_by`
+(`operator` or `executor`).
+
 ## Choose the Doctor's model
 
 The console's **Models** page edits `runtime_state {_id: "model_policy"}`

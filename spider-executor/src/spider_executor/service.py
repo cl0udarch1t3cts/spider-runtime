@@ -500,6 +500,7 @@ class MongoControlService:
         errors: list[str],
         *,
         session=None,
+        operator: bool = False,
     ) -> None:
         now = datetime.now(UTC)
         active_key = entry_id
@@ -518,7 +519,9 @@ class MongoControlService:
 
         entry = self.db.entries.find_one({"_id": entry_id}, {"repair_attempts": 1}, **kwargs)
         repair_attempts = int((entry or {}).get("repair_attempts", 0))
-        review_required = repair_attempts >= 2
+        # The budget bounds automatic repair loops. An operator request is the
+        # human review it waits for, so it bypasses the cap (but still counts).
+        review_required = repair_attempts >= 2 and not operator
         if not review_required:
             self.db.entries.update_one(
                 {"_id": entry_id},
@@ -535,6 +538,7 @@ class MongoControlService:
                     "type": "repair",
                     "status": "human_review_required" if review_required else "queued",
                     "repair_sequence": repair_attempts + 1,
+                    "requested_by": "operator" if operator else "executor",
                     "priority": 50,
                     "attempts": 0,
                     "max_attempts": 2,
@@ -548,9 +552,19 @@ class MongoControlService:
             **kwargs,
         )
 
-    def ensure_doctor_task(self, entry_id: str, run_id: str, failure_class: str, errors: list[str]) -> None:
+    def ensure_doctor_task(
+        self,
+        entry_id: str,
+        run_id: str,
+        failure_class: str,
+        errors: list[str],
+        *,
+        operator: bool = False,
+    ) -> None:
         with self._transaction() as session:
-            self._upsert_doctor_task(entry_id, run_id, failure_class, errors, session=session)
+            self._upsert_doctor_task(
+                entry_id, run_id, failure_class, errors, session=session, operator=operator
+            )
 
     def auto_repair_enabled(self) -> bool:
         # Operator policy: automatic Doctor referral is suspended by default;
@@ -590,7 +604,7 @@ class MongoControlService:
                 *errors,
             ]
             failure_class = FailureClass.OPERATOR_REQUESTED.value
-        self.ensure_doctor_task(entry_id, run_id, failure_class, errors)
+        self.ensure_doctor_task(entry_id, run_id, failure_class, errors, operator=True)
         task = self.db.doctor_tasks.find_one({"active_key": entry_id})
         if task is None:
             return {"task_id": None, "entry_id": entry_id, "status": "unknown"}
@@ -668,6 +682,12 @@ class MongoControlService:
         if entry is None:
             return None
         active = self.db.doctor_tasks.find_one({"active_key": entry_id})
+        if active is not None and active.get("status") == "human_review_required":
+            # Parked by the repair budget; this request is the human review.
+            outcome = self.retry_doctor_task(str(active["_id"]))
+            if outcome is not None and outcome["retried"]:
+                requeued = self.db.doctor_tasks.find_one({"_id": active["_id"]})
+                return self._doctor_request_view(requeued or active, created=True)
         if active is not None:
             return self._doctor_request_view(active, created=False)
         if not entry.get("scraper_release"):

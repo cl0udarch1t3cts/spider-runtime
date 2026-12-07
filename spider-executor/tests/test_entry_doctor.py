@@ -123,14 +123,37 @@ def test_doctor_for_entry_with_active_task_returns_it(service) -> None:
     assert service.db.doctor_tasks.count_documents({"entry_id": "example"}) == 1
 
 
-def test_doctor_reports_when_the_repair_budget_needs_human_review(service) -> None:
+def test_operator_request_is_the_human_review_and_bypasses_the_repair_budget(service) -> None:
+    # The budget stops automatic repair loops; an operator clicking "doctor"
+    # is the human decision it waits for. It still counts toward the budget.
     entry(service)
     run(service, "r1", failure_class="SCRAPER_EXCEPTION")
     service.db.entries.update_one({"_id": "example"}, {"$set": {"repair_attempts": 2}})
 
     outcome = service.request_doctor("example")
 
-    assert outcome["status"] == "human_review_required"
+    assert outcome["status"] == "queued"
+    task = service.db.doctor_tasks.find_one({"active_key": "example"})
+    assert task["repair_sequence"] == 3
+    assert task["requested_by"] == "operator"
+    assert service.db.entries.find_one({"_id": "example"})["repair_attempts"] == 3
+
+
+def test_operator_run_repair_bypasses_the_repair_budget(service) -> None:
+    entry(service)
+    run(service, "r1", failure_class="NETWORK_TIMEOUT")
+    service.db.entries.update_one({"_id": "example"}, {"$set": {"repair_attempts": 5}})
+
+    assert service.request_repair("r1")["status"] == "queued"
+
+
+def test_automatic_repair_still_stops_at_the_budget(service) -> None:
+    entry(service)
+    service.db.entries.update_one({"_id": "example"}, {"$set": {"repair_attempts": 2}})
+
+    service.ensure_doctor_task("example", "r1", "SCRAPER_EXCEPTION", ["boom"])
+
+    assert service.db.doctor_tasks.find_one({"active_key": "example"})["status"] == "human_review_required"
 
 
 # --- entry list carries the latest run and Doctor task -------------------------
@@ -199,3 +222,21 @@ def test_api_entry_list_includes_latest_run_and_task(service) -> None:
 
     assert item["last_run"]["id"] == "r1"
     assert item["last_doctor_task"] is None
+
+
+def test_doctor_requeues_a_task_parked_for_human_review(service) -> None:
+    # Created before operator requests bypassed the budget: the parked task
+    # holds the entry's slot; the operator's click is the review.
+    entry(service)
+    run(service, "r1", failure_class="SCRAPER_EXCEPTION")
+    service.db.entries.update_one({"_id": "example"}, {"$set": {"repair_attempts": 2}})
+    service.ensure_doctor_task("example", "r1", "SCRAPER_EXCEPTION", ["boom"])
+    parked = service.db.doctor_tasks.find_one({"active_key": "example"})
+    assert parked["status"] == "human_review_required"
+
+    outcome = service.request_doctor("example")
+
+    assert outcome["task_id"] == parked["_id"]
+    assert outcome["status"] == "queued"
+    assert outcome["created"] is True
+    assert service.db.doctor_tasks.find_one({"_id": parked["_id"]})["status"] == "queued"
