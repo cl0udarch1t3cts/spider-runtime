@@ -631,25 +631,20 @@ shows a `quarantined` badge with who and why, a `release` button, and an
 
 ## Choose the Doctor's model
 
-The console's **Models** page edits `runtime_state {_id: "model_policy"}`
-(ADR-008) through `PUT /api/v1/model-policy`. For every attempt the Doctor
-uses the first match of:
+Every Doctor attempt uses the ChatGPT subscription model `SPIDER_DOCTOR_MODEL`
+(`spider-doctor/.env`, default `gpt-6.2-sol`) through the Codex route of the
+broker. To change it, edit `.env`, run `make reauth` (re-seeds the task
+config) and `make update`. If `data/broker-hermes/models.json` exists, its
+`codex` entry must carry the same name: once that file exists it replaces the
+broker's default model list.
 
-1. an **attempt rule** (the rule with the highest attempt ≤ the current one),
-2. the **weighted split** (each task stays in one bucket, by its id),
-3. the **default model**,
-4. `SPIDER_DOCTOR_MODEL` (the Codex subscription model).
-
-Only the Codex model is paced by the budget gate. While it is over budget, a
-Codex-routed attempt switches to the **budget fallback** model, or waits if
-none is set. Changes apply from the next claimed task.
-
-The page lists the broker's models (`GET /models` on the broker) and warns
-about names the broker does not route: such an attempt fails. To route an
-OpenRouter model, add it to `spider-doctor/data/broker-hermes/models.json`
-and restart the broker. `remove policy…` deletes the document (back to the
-Codex model only); from a shell: `curl -X DELETE
-http://127.0.0.1:8000/api/v1/model-policy`.
+Per-attempt model routing (ADR-008: attempt rules, weighted split, budget
+fallback to OpenRouter) is switched off for now: the Doctor no longer reads
+`runtime_state.model_policy`, and the console's Models page was removed. When
+the subscription budget is used up, tasks wait instead of falling back. The
+Executor's `/api/v1/model-policy` endpoints and the Doctor's
+`model_policy.py` remain; re-enabling is a one-line change in
+`spider_doctor/main.py`.
 
 ## Manually enqueue an activated scraper
 

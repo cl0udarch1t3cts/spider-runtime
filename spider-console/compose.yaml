@@ -14,7 +14,6 @@ services:
       HOSTNAME: 0.0.0.0
       EXECUTOR_API_URL: http://api:8000
       USAGE_URL: http://broker:8645/usage
-      MODELS_URL: http://broker:8645/models
       USAGE_TOKEN_FILE: /run/secrets/proxy-token
       BUDGET_DAILY_PERCENT: ${SPIDER_DOCTOR_BUDGET_DAILY_PERCENT:-10}
       BUDGET_RESERVE_PERCENT: ${SPIDER_DOCTOR_BUDGET_RESERVE_PERCENT:-30}

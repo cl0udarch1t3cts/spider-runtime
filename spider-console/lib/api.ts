@@ -1,14 +1,10 @@
 import { readFileSync } from "node:fs";
-import type { BrokerModels, ModelPolicy } from "@/lib/types";
 
 const EXECUTOR_API_URL = (
   process.env.EXECUTOR_API_URL ?? "http://127.0.0.1:8000"
 ).replace(/\/$/, "");
 const USAGE_URL = process.env.USAGE_URL ?? "";
 const USAGE_TOKEN_FILE = process.env.USAGE_TOKEN_FILE ?? "";
-// The broker's model list sits next to its usage endpoint.
-const MODELS_URL =
-  process.env.MODELS_URL ?? (USAGE_URL ? USAGE_URL.replace(/\/usage$/, "/models") : "");
 
 const BUDGET_DAILY_PERCENT = Number(process.env.BUDGET_DAILY_PERCENT ?? "10");
 const BUDGET_RESERVE_PERCENT = Number(process.env.BUDGET_RESERVE_PERCENT ?? "30");
@@ -314,55 +310,4 @@ export function computeBudget(
     decision: weekly.used_percent < allowed ? "proceed" : "defer",
     source,
   };
-}
-
-// --- Doctor model policy (ADR-008) -------------------------------------------
-
-export async function fetchModelPolicy(): Promise<ModelPolicy> {
-  const response = await fetch(`${EXECUTOR_API_URL}/api/v1/model-policy`, {
-    cache: "no-store",
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!response.ok) throw new Error(`executor model-policy: HTTP ${response.status}`);
-  return (await response.json()) as ModelPolicy;
-}
-
-export async function writeModelPolicy(
-  method: "PUT" | "DELETE",
-  policy?: unknown,
-): Promise<{ ok: boolean; status: number; body: unknown }> {
-  const response = await fetch(`${EXECUTOR_API_URL}/api/v1/model-policy`, {
-    method,
-    headers: policy === undefined ? undefined : { "Content-Type": "application/json" },
-    body: policy === undefined ? undefined : JSON.stringify(policy),
-    cache: "no-store",
-    signal: AbortSignal.timeout(10_000),
-  });
-  return {
-    ok: response.ok,
-    status: response.status,
-    body: await response.json().catch(() => null),
-  };
-}
-
-// The models the broker can route; null when the broker is not reachable
-// from the console (then the editor accepts any name).
-export async function fetchBrokerModels(): Promise<BrokerModels | null> {
-  if (!MODELS_URL) return null;
-  let token = "";
-  try {
-    token = readFileSync(USAGE_TOKEN_FILE, "utf-8").trim();
-  } catch {
-    return null;
-  }
-  try {
-    const response = await fetch(MODELS_URL, {
-      headers: { Authorization: `Bearer ${token}` },
-      cache: "no-store",
-      signal: AbortSignal.timeout(10_000),
-    });
-    return response.ok ? ((await response.json()) as BrokerModels) : null;
-  } catch {
-    return null;
-  }
 }
