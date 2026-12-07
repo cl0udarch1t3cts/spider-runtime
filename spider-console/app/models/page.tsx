@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Ago } from "@/components/ago";
 import type { AttemptRule, BrokerModels, ModelPolicy, SplitPart } from "@/lib/types";
 
@@ -49,27 +49,47 @@ function resolve(policy: ModelPolicy, attempt: number, codexModel: string): { mo
   return { model: codexModel, reason: "no policy: the Doctor's configured model" };
 }
 
-function ModelInput({
+/** A drop-down of the broker's models; free text only when the broker's
+ *  list is unavailable. A saved name the broker no longer routes stays
+ *  selectable (and flagged) so opening the page never rewrites the policy. */
+function ModelPicker({
   value,
   onChange,
-  placeholder,
-  known,
+  emptyLabel,
+  broker,
 }: {
   value: string;
   onChange: (value: string) => void;
-  placeholder?: string;
-  known: Set<string> | null;
+  emptyLabel: string;
+  broker: BrokerModels | null;
 }) {
-  const unknown = known !== null && value.trim() !== "" && !known.has(value.trim());
-  return (
-    <span>
+  if (!broker) {
+    return (
       <input
         className="search model-input"
-        list="broker-models"
         value={value}
-        placeholder={placeholder ?? "model name"}
+        placeholder={emptyLabel}
         onChange={(event) => onChange(event.target.value)}
       />
+    );
+  }
+  const current = value.trim();
+  const unknown = current !== "" && !broker.models.some((model) => model.name === current);
+  return (
+    <span>
+      <select
+        className="filter-select model-input"
+        value={current}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        <option value="">{emptyLabel}</option>
+        {broker.models.map((model) => (
+          <option key={model.name} value={model.name}>
+            {model.name} ({model.name === broker.codex_model ? "Codex subscription" : model.upstream})
+          </option>
+        ))}
+        {unknown ? <option value={current}>{current} (not routable)</option> : null}
+      </select>
       {unknown ? (
         <span className="warn" title="The broker refuses models outside its registry; this attempt would fail">
           {" "}
@@ -111,14 +131,13 @@ export default function ModelsPage() {
     load();
   }, [load]);
 
-  const known = useMemo(
-    () => (broker ? new Set(broker.models.map((model) => model.name)) : null),
-    [broker],
-  );
   const codexModel = broker?.codex_model ?? "the configured Codex model";
   const dirty =
     saved !== null && JSON.stringify(normalize(draft)) !== JSON.stringify(normalize(saved));
   const isEmpty = JSON.stringify(normalize(draft)) === JSON.stringify(EMPTY);
+  // A rule or split row without a chosen model cannot be saved.
+  const incomplete =
+    draft.rules.some((rule) => !rule.model.trim()) || draft.split.some((part) => !part.model.trim());
 
   const setRule = (index: number, patch: Partial<AttemptRule>) =>
     setDraft((policy) => ({
@@ -178,13 +197,6 @@ export default function ModelsPage() {
 
   return (
     <div className="grid">
-      <datalist id="broker-models">
-        {(broker?.models ?? []).map((model) => (
-          <option key={model.name} value={model.name}>
-            {model.upstream}
-          </option>
-        ))}
-      </datalist>
 
       <section className="panel wide">
         <h2 className="panel-head">
@@ -252,7 +264,7 @@ export default function ModelsPage() {
                   />
                 </td>
                 <td>
-                  <ModelInput value={rule.model} known={known} onChange={(model) => setRule(index, { model })} />
+                  <ModelPicker value={rule.model} broker={broker} emptyLabel="choose a model…" onChange={(model) => setRule(index, { model })} />
                 </td>
                 <td>
                   <button
@@ -305,7 +317,7 @@ export default function ModelsPage() {
               return (
                 <tr key={index}>
                   <td>
-                    <ModelInput value={part.model} known={known} onChange={(model) => setPart(index, { model })} />
+                    <ModelPicker value={part.model} broker={broker} emptyLabel="choose a model…" onChange={(model) => setPart(index, { model })} />
                   </td>
                   <td>
                     <input
@@ -348,10 +360,10 @@ export default function ModelsPage() {
             <tr>
               <td title="Used when no attempt rule and no split applies">default model</td>
               <td>
-                <ModelInput
+                <ModelPicker
                   value={draft.default_model ?? ""}
-                  known={known}
-                  placeholder={`empty: ${codexModel}`}
+                  broker={broker}
+                  emptyLabel={`none: ${codexModel}`}
                   onChange={(value) => setDraft((policy) => ({ ...policy, default_model: value }))}
                 />
               </td>
@@ -361,10 +373,10 @@ export default function ModelsPage() {
                 budget fallback
               </td>
               <td>
-                <ModelInput
+                <ModelPicker
                   value={draft.budget_fallback_model ?? ""}
-                  known={known}
-                  placeholder="empty: wait for budget"
+                  broker={broker}
+                  emptyLabel="none: wait for budget"
                   onChange={(value) => setDraft((policy) => ({ ...policy, budget_fallback_model: value }))}
                 />
               </td>
@@ -405,7 +417,12 @@ export default function ModelsPage() {
           </tbody>
         </table>
         <div className="toolbar">
-          <button className="action" disabled={!dirty} onClick={save}>
+          <button
+            className="action"
+            disabled={!dirty || incomplete}
+            title={incomplete ? "Choose a model for every rule and split row first" : undefined}
+            onClick={save}
+          >
             save policy
           </button>
           <button className="chip" disabled={!dirty} onClick={() => setDraft(saved)}>
