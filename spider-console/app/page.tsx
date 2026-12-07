@@ -505,60 +505,6 @@ export default function OverviewPage() {
         ) : null}
       </section>
 
-      {stats?.doctor_throughput ? (
-        <section className="panel">
-          <h2>Doctor progress</h2>
-          {(() => {
-            const t = stats.doctor_throughput;
-            const line = (succeeded: number, finished: number) => {
-              if (!finished) return "no attempts finished";
-              const pct = Math.round((100 * succeeded) / finished);
-              return (
-                <>
-                  <b className={succeeded ? "st-succeeded" : "st-failed"}>
-                    {succeeded}
-                  </b>{" "}
-                  scraper{succeeded === 1 ? "" : "s"} built of{" "}
-                  <b>{finished}</b> attempt{finished === 1 ? "" : "s"} ({pct}%
-                  success)
-                </>
-              );
-            };
-            const queued = stats.doctor_tasks["queued"] ?? 0;
-            const rate = t.finished_1h;
-            const hours = rate ? queued / rate : null;
-            const eta =
-              hours === null
-                ? null
-                : hours >= 48
-                  ? `~${Math.round(hours / 24)} days`
-                  : hours >= 1.5
-                    ? `~${Math.round(hours)} hours`
-                    : `~${Math.max(1, Math.round(hours * 60))} minutes`;
-            return (
-              <ul className="progress-lines">
-                <li>
-                  <span className="label">last hour</span> {line(t.succeeded_1h, t.finished_1h)}
-                </li>
-                <li>
-                  <span className="label">last 24h</span> {line(t.succeeded_24h, t.finished_24h)}
-                </li>
-                <li>
-                  <span className="label">queue</span>{" "}
-                  {queued === 0 ? (
-                    "empty"
-                  ) : (
-                    <>
-                      <b className="st-queued">{queued}</b> waiting
-                      {eta ? ` · drained in ${eta} at the last hour's pace` : " · no attempts finished in the last hour"}
-                    </>
-                  )}
-                </li>
-              </ul>
-            );
-          })()}
-        </section>
-      ) : null}
       </div>
 
       <section className="panel wide">

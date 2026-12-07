@@ -680,23 +680,6 @@ a.action {
 .status-bar .seg.st-exhausted,
 .status-bar .seg.st-human_review_required { background: var(--red); }
 
-.progress-lines {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 0.45rem;
-}
-
-.progress-lines .label {
-  display: inline-block;
-  min-width: 5.2rem;
-  color: var(--muted);
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
 .log-section {
   margin: 0.8rem 0 0.3rem;
   font-size: 12px;

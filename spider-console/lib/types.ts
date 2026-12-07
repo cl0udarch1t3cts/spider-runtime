@@ -59,12 +59,6 @@ export interface Overview {
         daily_percent: number | null;
         reserve_percent: number | null;
       };
-      doctor_throughput?: {
-        succeeded_1h: number;
-        succeeded_24h: number;
-        finished_1h: number;
-        finished_24h: number;
-      };
     };
     tasks?: DoctorTask[];
     runs?: Run[];
