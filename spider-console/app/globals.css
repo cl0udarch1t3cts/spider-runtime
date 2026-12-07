@@ -817,3 +817,25 @@ h2.panel-head .spacer {
 .small {
   font-size: 11px;
 }
+
+/* Models page. */
+.model-input {
+  max-width: 260px;
+}
+
+.model-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.5rem;
+}
+
+.warn {
+  color: var(--amber);
+  font-size: 12px;
+}
+
+.toolbar .spacer {
+  flex: 1;
+}

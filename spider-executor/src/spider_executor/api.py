@@ -8,6 +8,7 @@ from fastapi import FastAPI, HTTPException, Query, Response, status
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from spider_executor.doctor_retry import DEFAULT_BULK_STATUSES, RetrySelection
+from spider_executor.model_policy import ModelPolicy
 from spider_executor.models import (
     Entry,
     EntryId,
@@ -36,6 +37,9 @@ class Control(Protocol):
     def get_run_log(self, run_id: str) -> dict | None: ...
     def request_repair(self, run_id: str) -> dict | None: ...
     def request_doctor(self, entry_id: str) -> dict | None: ...
+    def model_policy(self) -> dict: ...
+    def set_model_policy(self, policy: ModelPolicy) -> dict: ...
+    def clear_model_policy(self) -> dict: ...
     def retry_doctor_task(self, task_id: str) -> dict | None: ...
     def retry_doctor_tasks(
         self, selection: RetrySelection, *, apply: bool, priority: int | None = None
@@ -390,6 +394,20 @@ def create_app(control: Control) -> FastAPI:
     @app.get("/api/v1/stats", response_model=OverviewStats)
     def overview_stats() -> dict:
         return control.stats()
+
+    @app.get("/api/v1/model-policy")
+    def get_model_policy() -> dict:
+        return control.model_policy()
+
+    @app.put("/api/v1/model-policy")
+    def set_model_policy(policy: ModelPolicy) -> dict:
+        """Replace the Doctor's model policy; it applies from the next claimed task."""
+        return control.set_model_policy(policy)
+
+    @app.delete("/api/v1/model-policy")
+    def clear_model_policy() -> dict:
+        """Remove the policy: every attempt uses the Doctor's configured Codex model."""
+        return control.clear_model_policy()
 
     @app.get("/api/v1/doctor-control", response_model=DoctorControl)
     def get_doctor_control() -> dict:

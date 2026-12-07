@@ -434,11 +434,29 @@ def create_app(
             return JSONResponse(payload)
         return JSONResponse({"error": "usage unavailable"}, status_code=503)
 
+    async def models(request: Request) -> Response:
+        # The routable model names, for the console's model-policy editor.
+        # Names and upstream only: never upstream_model rewrites or keys.
+        supplied = request.headers.get("authorization", "")
+        expected = f"Bearer {settings.client_token}"
+        if not hmac.compare_digest(supplied, expected):
+            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        return JSONResponse(
+            {
+                "codex_model": settings.allowed_model,
+                "models": [
+                    {"name": name, "upstream": entry["upstream"]}
+                    for name, entry in settings.models().items()
+                ],
+            }
+        )
+
     return Starlette(
         routes=[
             Route("/health/live", health, methods=["GET"]),
             Route("/health/ready", ready, methods=["GET"]),
             Route("/usage", usage, methods=["GET"]),
+            Route("/models", models, methods=["GET"]),
             Route("/v1/responses", responses, methods=["POST"]),
             Route("/v1/chat/completions", chat_completions, methods=["POST"]),
         ],

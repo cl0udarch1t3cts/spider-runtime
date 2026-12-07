@@ -4,14 +4,15 @@ Read-only Next.js dashboard for the spider platform: live Doctor tasks,
 execution runs, entries, and the subscription budget.
 
 Besides viewing, it offers a few operator actions, all through the Executor
-API: scrape runs, send a run to the Doctor, pause the Doctor, and retry
-failed or exhausted Doctor tasks (Tasks page).
+API: execute an entry or send it to the Doctor (Overview), send a run to the
+Doctor, pause the Doctor, requeue failed or exhausted Doctor tasks (Tasks
+page), and edit the Doctor's per-attempt model policy (Models page).
 
 All data comes from HTTP APIs — the console never touches MongoDB directly:
 
 - the Executor API (`/api/v1/stats`, `/api/v1/doctor-tasks`, `/api/v1/runs`,
   `/api/v1/entries`) over the `spider-executor_control` network, and
-- the broker `/usage` endpoint over the `spider-doctor_uplink` network,
+- the broker `/usage` and `/models` endpoints over the `spider-doctor_uplink` network,
   authenticated with the Doctor proxy token.
 
 ## Deploy (on the VM, after Executor and Doctor are up)

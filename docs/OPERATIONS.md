@@ -593,6 +593,28 @@ a second active task for an entry, and skips repair tasks whose failure class
 the Doctor does not claim (they would wait forever). Each retry is recorded on
 the task in `retries` (time, previous status, attempts and error).
 
+## Choose the Doctor's model
+
+The console's **Models** page edits `runtime_state {_id: "model_policy"}`
+(ADR-008) through `PUT /api/v1/model-policy`. For every attempt the Doctor
+uses the first match of:
+
+1. an **attempt rule** (the rule with the highest attempt ≤ the current one),
+2. the **weighted split** (each task stays in one bucket, by its id),
+3. the **default model**,
+4. `SPIDER_DOCTOR_MODEL` (the Codex subscription model).
+
+Only the Codex model is paced by the budget gate. While it is over budget, a
+Codex-routed attempt switches to the **budget fallback** model, or waits if
+none is set. Changes apply from the next claimed task.
+
+The page lists the broker's models (`GET /models` on the broker) and warns
+about names the broker does not route: such an attempt fails. To route an
+OpenRouter model, add it to `spider-doctor/data/broker-hermes/models.json`
+and restart the broker. `remove policy…` deletes the document (back to the
+Codex model only); from a shell: `curl -X DELETE
+http://127.0.0.1:8000/api/v1/model-policy`.
+
 ## Manually enqueue an activated scraper
 
 ```bash

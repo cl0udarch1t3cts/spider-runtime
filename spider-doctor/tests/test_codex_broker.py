@@ -469,3 +469,33 @@ def test_usage_omits_openrouter_when_probe_fails() -> None:
 
     assert response.status_code == 200
     assert "openrouter" not in response.json()
+
+
+def test_models_lists_the_registry_without_secrets() -> None:
+    def must_not_run(_request):
+        raise AssertionError("upstream must not be called")
+
+    registry = {
+        "gpt-5.4": {"upstream": "codex"},
+        "qwen3-coder:free": {"upstream": "openrouter", "upstream_model": "qwen/qwen3-coder:free"},
+    }
+    with broker_client(must_not_run, model_registry=registry, openrouter_key="sk-or-secret") as client:
+        assert client.get("/models", headers={"authorization": "Bearer wrong"}).status_code == 401
+        response = client.get("/models", headers={"authorization": "Bearer scoped-client-token"})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "codex_model": "gpt-5.4",
+        "models": [
+            {"name": "gpt-5.4", "upstream": "codex"},
+            {"name": "qwen3-coder:free", "upstream": "openrouter"},
+        ],
+    }
+    assert "sk-or-secret" not in response.text
+
+
+def test_models_without_registry_is_the_single_codex_model() -> None:
+    with broker_client(lambda _request: httpx.Response(500)) as client:
+        response = client.get("/models", headers={"authorization": "Bearer scoped-client-token"})
+
+    assert response.json()["models"] == [{"name": "gpt-5.4", "upstream": "codex"}]

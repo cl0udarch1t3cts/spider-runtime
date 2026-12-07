@@ -211,3 +211,26 @@ export function runDuration(
   const s = ms / 1000;
   return s < 10 ? `${s.toFixed(1)}s` : `${Math.round(s)}s`;
 }
+
+export interface AttemptRule {
+  attempt: number;
+  model: string;
+}
+
+export interface SplitPart {
+  model: string;
+  weight: number;
+}
+
+export interface ModelPolicy {
+  rules: AttemptRule[];
+  split: SplitPart[];
+  default_model: string | null;
+  budget_fallback_model: string | null;
+  updated_at?: string | null;
+}
+
+export interface BrokerModels {
+  codex_model: string;
+  models: { name: string; upstream: "codex" | "openrouter" }[];
+}

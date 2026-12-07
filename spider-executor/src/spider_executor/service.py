@@ -13,6 +13,7 @@ from pymongo.errors import PyMongoError
 
 from spider_contract import entry_contract_from_doctor_result
 
+from spider_executor.model_policy import ModelPolicy
 from spider_executor.doctor_retry import (
     RETRYABLE_STATUSES,
     RetrySelection,
@@ -746,6 +747,39 @@ class MongoControlService:
             {"_id": "doctor_control"}, {"$set": updates}, upsert=True
         )
         return self.doctor_budget()
+
+    # --- Doctor model policy (ADR-008) ----------------------------------------
+
+    def model_policy(self) -> dict:
+        document = self.db.runtime_state.find_one({"_id": "model_policy"}) or {}
+        try:
+            policy = ModelPolicy.model_validate(
+                {key: document.get(key) for key in ("rules", "split", "default_model", "budget_fallback_model")
+                 if document.get(key) is not None}
+            ).document()
+        except ValueError:
+            # Hand-edited and invalid: show it raw so the operator can fix it.
+            policy = {
+                "rules": document.get("rules") or [],
+                "split": document.get("split") or [],
+                "default_model": document.get("default_model"),
+                "budget_fallback_model": document.get("budget_fallback_model"),
+            }
+        return {**policy, "updated_at": document.get("updated_at")}
+
+    def set_model_policy(self, policy: dict | ModelPolicy) -> dict:
+        validated = policy if isinstance(policy, ModelPolicy) else ModelPolicy.model_validate(policy)
+        # Replace, not $set: the saved form is the whole policy.
+        self.db.runtime_state.replace_one(
+            {"_id": "model_policy"},
+            {**validated.document(), "updated_at": datetime.now(UTC)},
+            upsert=True,
+        )
+        return self.model_policy()
+
+    def clear_model_policy(self) -> dict:
+        self.db.runtime_state.delete_one({"_id": "model_policy"})
+        return self.model_policy()
 
     # --- read-only console listings -----------------------------------------
 

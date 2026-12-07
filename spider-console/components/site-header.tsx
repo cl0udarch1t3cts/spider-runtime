@@ -13,6 +13,7 @@ const NAV = [
   { href: "/runs", label: "Scraping" },
   { href: "/entries", label: "Entries" },
   { href: "/tasks", label: "Doctor tasks" },
+  { href: "/models", label: "Models" },
 ];
 
 export function SiteHeader() {
