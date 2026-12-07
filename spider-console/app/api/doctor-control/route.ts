@@ -11,8 +11,10 @@ export async function PUT(request: Request) {
     paused?: boolean;
     daily_percent?: number;
     reserve_percent?: number;
+    resume?: boolean;
   };
   const payload: Record<string, boolean | number> = {};
+  if (body.resume === true) payload.resume = true;
   if (typeof body.paused === "boolean") payload.paused = body.paused;
   if (typeof body.daily_percent === "number")
     payload.daily_percent = body.daily_percent;
@@ -20,7 +22,7 @@ export async function PUT(request: Request) {
     payload.reserve_percent = body.reserve_percent;
   if (Object.keys(payload).length === 0) {
     return NextResponse.json(
-      { error: "provide paused, daily_percent, or reserve_percent" },
+      { error: "provide paused, daily_percent, reserve_percent, or resume" },
       { status: 400 },
     );
   }

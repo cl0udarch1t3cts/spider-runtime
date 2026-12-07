@@ -605,6 +605,30 @@ is parked as `human_review_required` it requeues that task. Each request
 still increments `repair_attempts`, and tasks record `requested_by`
 (`operator` or `executor`).
 
+## Doctor halt and entry quarantine
+
+**Halt (breaker).** A Hermes run that the broker or provider refuses
+(`"error":"model not allowed"`, `model is not supported when using Codex`,
+`HTTP 401: `, `HTTP 403: {"error"…`) is not the task's fault: its attempt is
+refunded and the task goes straight back to the queue. After 3 such refusals
+in a row the Doctor halts: it claims nothing, logs `Doctor halted`, and the
+console header shows `⛔ Doctor halted — resume` (hover for the reason and
+the last error). Fix the cause (`make reauth`, the model in `.env` /
+`models.json`, the broker), then click it. API:
+`PUT /api/v1/doctor-control {"resume": true}`. State:
+`runtime_state.doctor_control.breaker`.
+
+**Quarantine.** An entry whose Doctor tasks end `failed` or `exhausted` 3
+times in a row is quarantined automatically (a published scraper resets the
+count); an operator can also quarantine one from the Overview entries panel.
+While quarantined the Doctor claims none of its tasks (a verified candidate
+still publishes), automatic repairs and `scrape all` / `scrape failed` skip
+it, and `doctor` is refused (409) until it is released. The entries panel
+shows a `quarantined` badge with who and why, a `release` button, and an
+`errors → quarantined` filter. API: `POST` / `DELETE
+/api/v1/entries/{entry_id}/quarantine`. State:
+`runtime_state {_id: "quarantine:<entry_id>"}`.
+
 ## Choose the Doctor's model
 
 The console's **Models** page edits `runtime_state {_id: "model_policy"}`

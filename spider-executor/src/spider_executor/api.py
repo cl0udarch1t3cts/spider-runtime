@@ -37,6 +37,10 @@ class Control(Protocol):
     def get_run_log(self, run_id: str) -> dict | None: ...
     def request_repair(self, run_id: str) -> dict | None: ...
     def request_doctor(self, entry_id: str) -> dict | None: ...
+    def quarantine_entry(self, entry_id: str, reason: str | None) -> dict | None: ...
+    def release_quarantine(self, entry_id: str) -> dict | None: ...
+    def doctor_halt(self) -> dict | None: ...
+    def clear_doctor_halt(self) -> None: ...
     def model_policy(self) -> dict: ...
     def set_model_policy(self, policy: ModelPolicy) -> dict: ...
     def clear_model_policy(self) -> dict: ...
@@ -107,6 +111,7 @@ class EntryView(BaseModel):
     last_scraped_at: datetime | None = None
     last_run: EntryRunSummary | None = None
     last_doctor_task: EntryTaskSummary | None = None
+    quarantine: QuarantineView | None = None
 
 
 class EntryDoctorView(BaseModel):
@@ -224,6 +229,7 @@ class OverviewStats(BaseModel):
     execution_jobs: dict[str, int]
     execution_runs: dict[str, int]
     doctor_paused: bool = False
+    doctor_halted: DoctorHaltView | None = None
     doctor_budget: dict[str, float | None] | None = None
     doctor_throughput: dict[str, int] | None = None
 
@@ -234,12 +240,49 @@ class DoctorControl(BaseModel):
     paused: bool | None = None
     daily_percent: float | None = Field(default=None, gt=0, le=100)
     reserve_percent: float | None = Field(default=None, ge=0, lt=100)
+    # Clear a halt by the Doctor's breaker (spider_doctor.guard).
+    resume: bool | None = None
 
     @model_validator(mode="after")
     def _at_least_one_field(self) -> "DoctorControl":
-        if self.paused is None and self.daily_percent is None and self.reserve_percent is None:
-            raise ValueError("provide paused, daily_percent, or reserve_percent")
+        if (
+            self.paused is None
+            and self.daily_percent is None
+            and self.reserve_percent is None
+            and not self.resume
+        ):
+            raise ValueError("provide paused, daily_percent, reserve_percent, or resume")
         return self
+
+
+class DoctorHaltView(BaseModel):
+    reason: str | None = None
+    since: datetime | None = None
+    last_task: str | None = None
+    last_error: str | None = None
+
+
+class DoctorControlView(BaseModel):
+    paused: bool
+    daily_percent: float | None = None
+    reserve_percent: float | None = None
+    halted: DoctorHaltView | None = None
+
+
+class QuarantineRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class QuarantineView(BaseModel):
+    entry_id: str | None = None
+    active: bool
+    by: str | None = None
+    reason: str | None = None
+    since: datetime | None = None
+    failures: int = 0
+    last_error: str | None = None
 
 
 def create_app(control: Control) -> FastAPI:
@@ -337,7 +380,10 @@ def create_app(control: Control) -> FastAPI:
 
     @app.post("/api/v1/runs/{run_id}/repair", response_model=RepairRequestView, status_code=202)
     def request_repair(run_id: str) -> dict:
-        outcome = control.request_repair(run_id)
+        try:
+            outcome = control.request_repair(run_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         if outcome is None:
             raise HTTPException(status_code=404, detail="run not found")
         return outcome
@@ -409,16 +455,40 @@ def create_app(control: Control) -> FastAPI:
         """Remove the policy: every attempt uses the Doctor's configured Codex model."""
         return control.clear_model_policy()
 
-    @app.get("/api/v1/doctor-control", response_model=DoctorControl)
-    def get_doctor_control() -> dict:
-        return {"paused": control.doctor_paused(), **control.doctor_budget()}
+    def doctor_control_view() -> dict:
+        return {
+            "paused": control.doctor_paused(),
+            **control.doctor_budget(),
+            "halted": control.doctor_halt(),
+        }
 
-    @app.put("/api/v1/doctor-control", response_model=DoctorControl)
+    @app.get("/api/v1/doctor-control", response_model=DoctorControlView)
+    def get_doctor_control() -> dict:
+        return doctor_control_view()
+
+    @app.put("/api/v1/doctor-control", response_model=DoctorControlView)
     def set_doctor_control(request: DoctorControl) -> dict:
         if request.paused is not None:
             control.set_doctor_paused(request.paused)
         if request.daily_percent is not None or request.reserve_percent is not None:
             control.set_doctor_budget(request.daily_percent, request.reserve_percent)
-        return {"paused": control.doctor_paused(), **control.doctor_budget()}
+        if request.resume:
+            control.clear_doctor_halt()
+        return doctor_control_view()
+
+    @app.post("/api/v1/entries/{entry_id}/quarantine", response_model=QuarantineView)
+    def quarantine_entry(entry_id: str, request: QuarantineRequest | None = None) -> dict:
+        """No Doctor claims, automatic repairs or sweeps for this entry until released."""
+        state = control.quarantine_entry(entry_id, request.reason if request else None)
+        if state is None:
+            raise HTTPException(status_code=404, detail="entry not found")
+        return state
+
+    @app.delete("/api/v1/entries/{entry_id}/quarantine", response_model=QuarantineView)
+    def release_quarantine(entry_id: str) -> dict:
+        state = control.release_quarantine(entry_id)
+        if state is None:
+            raise HTTPException(status_code=404, detail="entry not found")
+        return state
 
     return app

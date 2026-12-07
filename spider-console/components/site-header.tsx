@@ -24,6 +24,28 @@ export function SiteHeader() {
   // Optimistic override until the next poll confirms.
   const [optimisticPaused, setOptimisticPaused] = useState<boolean | null>(null);
   const shownPaused = optimisticPaused ?? paused;
+  const halted = data?.executor.stats?.doctor_halted ?? null;
+  const [resumed, setResumed] = useState(false);
+
+  const resumeHalted = async () => {
+    try {
+      const response = await fetch("/api/doctor-control", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ resume: true }),
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        setNote(`resume failed: ${String(body?.error ?? body?.detail ?? response.status)}`);
+        return;
+      }
+      setNote(null);
+      setResumed(true);
+      setTimeout(() => setResumed(false), 10_000);
+    } catch (exc) {
+      setNote(`resume failed: ${String(exc)}`);
+    }
+  };
 
   const togglePause = async () => {
     const next = !shownPaused;
@@ -81,6 +103,15 @@ export function SiteHeader() {
         >
           ⟳ refresh
         </button>
+        {halted && !resumed ? (
+          <button
+            className="action pause paused"
+            title={`The Doctor halted itself: ${halted.reason ?? "systemic failures"}.\nLast error: ${(halted.last_error ?? "").slice(0, 400)}\nFix the cause (login, model, broker), then click to resume.`}
+            onClick={resumeHalted}
+          >
+            ⛔ Doctor halted — resume
+          </button>
+        ) : null}
         {data?.executor.stats ? (
           <button
             className={`action pause ${shownPaused ? "paused" : ""}`}

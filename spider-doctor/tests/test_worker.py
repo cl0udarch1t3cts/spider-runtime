@@ -740,3 +740,149 @@ def test_publish_gate_keeps_the_entry_rules_when_the_agent_reports_no_fields(tmp
     (rules,) = verifier.expectations
     assert rules.required_fields == ["NAME"]
     assert rules.allowed_source_hosts == ["example.ch"]
+
+
+# --- guard: breaker and quarantine ------------------------------------------
+
+
+class FakeGuard:
+    def __init__(self, *, halted=None, quarantined=(), opens=False, quarantines=False) -> None:
+        self._halted = halted
+        self._quarantined = set(quarantined)
+        self.opens = opens
+        self.quarantines = quarantines
+        self.systemic: list[tuple[str, str]] = []
+        self.terminal: list[tuple[str, str]] = []
+        self.healthy_calls = 0
+        self.succeeded: list[str] = []
+
+    def halted(self):
+        return self._halted
+
+    def quarantined(self):
+        return self._quarantined
+
+    def systemic_failure(self, task_id, error):
+        self.systemic.append((task_id, error))
+        return self.opens
+
+    def healthy(self):
+        self.healthy_calls += 1
+
+    def terminal_failure(self, entry_id, error):
+        self.terminal.append((entry_id, error))
+        return self.quarantines
+
+    def entry_succeeded(self, entry_id):
+        self.succeeded.append(entry_id)
+
+
+class GuardedRepository(FakeRepository):
+    def __init__(self, task, *, fail_status=DoctorStatus.QUEUED) -> None:
+        super().__init__(task)
+        self.fail_status = fail_status
+        self.claim_kwargs = None
+        self.released = None
+
+    def claim(self, worker_id, lease_for, **kwargs):
+        self.claim_kwargs = kwargs
+        return self.task
+
+    def release(self, task_id, lease_token, *, retry_after, error=None):
+        self.released = (task_id, retry_after, error)
+        return True
+
+    def fail_attempt(self, task_id, lease_token, error, **kwargs):
+        self.failed = (task_id, lease_token, error)
+        return self.fail_status
+
+
+class RefusingLauncher:
+    def run(self, task, **_kwargs):
+        raise RuntimeError(
+            "Hermes Doctor container exited 1: HTTP 403: {\"error\":\"model not allowed\"}"
+        )
+
+
+def guarded_worker(tmp_path, repository, guard, launcher=None, verifier=None):
+    return DoctorWorker(
+        repository,
+        FakeEvidence(),
+        FakeWorkspace(tmp_path / "workspace"),
+        launcher or FakeLauncher(),
+        FakePublisher(),
+        verifier=verifier or FakeVerifier(),
+        worker_id="doctor-1",
+        task_root=tmp_path / "tasks",
+        guard=guard,
+    )
+
+
+def test_halted_doctor_claims_nothing(tmp_path: Path) -> None:
+    class MustNotClaim(FakeRepository):
+        def claim(self, worker_id, lease_for, **kwargs):
+            raise AssertionError("a halted Doctor must not claim tasks")
+
+    worker = guarded_worker(tmp_path, MustNotClaim(running_task()), FakeGuard(halted="refused"))
+
+    assert worker.process_one() is None
+
+
+def test_quarantined_entries_are_excluded_from_claims(tmp_path: Path) -> None:
+    repository = GuardedRepository(running_task())
+
+    guarded_worker(tmp_path, repository, FakeGuard(quarantined={"q1", "q2"})).process_one()
+
+    assert repository.claim_kwargs == {"exclude_entries": {"q1", "q2"}}
+
+
+def test_systemic_refusal_refunds_the_attempt_and_feeds_the_breaker(tmp_path: Path) -> None:
+    repository = GuardedRepository(running_task())
+    guard = FakeGuard()
+
+    result = guarded_worker(tmp_path, repository, guard, launcher=RefusingLauncher()).process_one()
+
+    assert repository.failed is None
+    task_id, retry_after, error = repository.released
+    assert task_id == "task-1"
+    assert retry_after == timedelta(0)
+    assert "model not allowed" in error
+    assert guard.systemic[0][0] == "task-1"
+    assert guard.terminal == []
+    assert result.metadata["task_status"] == "queued"
+
+
+def test_ordinary_failure_resets_the_breaker_and_counts_toward_quarantine(tmp_path: Path) -> None:
+    repository = GuardedRepository(running_task(), fail_status=DoctorStatus.EXHAUSTED)
+    guard = FakeGuard()
+
+    guarded_worker(
+        tmp_path, repository, guard, verifier=FakeVerifier("live run exited 1")
+    ).process_one()
+
+    assert repository.failed is not None
+    assert guard.healthy_calls == 1
+    assert guard.terminal[0][0] == "example"
+    assert "live run exited 1" in guard.terminal[0][1]
+
+
+def test_a_retried_failure_does_not_count_toward_quarantine(tmp_path: Path) -> None:
+    repository = GuardedRepository(running_task(), fail_status=DoctorStatus.QUEUED)
+    guard = FakeGuard()
+
+    guarded_worker(
+        tmp_path, repository, guard, verifier=FakeVerifier("live run exited 1")
+    ).process_one()
+
+    assert guard.terminal == []
+
+
+def test_success_resets_breaker_and_entry_count(tmp_path: Path) -> None:
+    repository = GuardedRepository(running_task())
+    guard = FakeGuard()
+
+    guarded_worker(tmp_path, repository, guard).process_one()
+
+    assert repository.published is not None
+    assert guard.healthy_calls == 1
+    assert guard.succeeded == ["example"]

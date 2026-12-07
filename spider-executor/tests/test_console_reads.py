@@ -517,7 +517,7 @@ def test_api_doctor_control_accepts_budget_fields() -> None:
     # paused untouched by a budget-only update, budget untouched by pause.
     assert client.put("/api/v1/doctor-control", json={"paused": True}).status_code == 200
     current = client.get("/api/v1/doctor-control").json()
-    assert current == {"paused": True, "daily_percent": 30, "reserve_percent": 10}
+    assert current == {"paused": True, "daily_percent": 30, "reserve_percent": 10, "halted": None}
 
     assert client.put("/api/v1/doctor-control", json={"daily_percent": 0}).status_code == 422
     assert client.put("/api/v1/doctor-control", json={"daily_percent": 101}).status_code == 422
@@ -576,6 +576,9 @@ def test_api_exposes_doctor_pause_control() -> None:
 
         def set_doctor_budget(self, daily_percent=None, reserve_percent=None):
             return self.doctor_budget()
+
+        def doctor_halt(self):
+            return None
 
     control = PausableControl()
     client = TestClient(create_app(control))

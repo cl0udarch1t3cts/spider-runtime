@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from urllib.parse import urlparse
 from uuid import uuid4
 
-from pymongo import ASCENDING, DESCENDING
+from pymongo import ASCENDING, DESCENDING, ReturnDocument
 from pymongo.database import Database
 from pymongo.errors import PyMongoError
 
@@ -392,10 +392,14 @@ class MongoControlService:
         bucket = datetime.now(UTC).strftime("%Y-%m-%dT%H")
         enqueued = 0
         skipped = 0
+        quarantined = self.quarantined_entries()
         for document in self.db.entries.find(
             {"active": {"$ne": False}}, {"_id": 1, "scraper_release": 1}
         ):
             entry_id = str(document["_id"])
+            if entry_id in quarantined:
+                skipped += 1
+                continue
             try:
                 self.enqueue(
                     ExecutionJob(
@@ -418,9 +422,13 @@ class MongoControlService:
         bucket = datetime.now(UTC).strftime("%Y-%m-%dT%H")
         enqueued = 0
         skipped = 0
+        quarantined = self.quarantined_entries()
         for run in self.list_recent_runs(limit=1000, unresolved=True):
             entry_id = run.get("entry_id")
             if not entry_id:
+                continue
+            if entry_id in quarantined:
+                skipped += 1
                 continue
             try:
                 self.enqueue(
@@ -511,6 +519,11 @@ class MongoControlService:
             "errors": errors,
             "updated_at": now,
         }
+        if not operator and self.db.runtime_state.find_one(
+            {"_id": f"quarantine:{entry_id}", "active": True}, {"_id": 1}, **kwargs
+        ):
+            # Quarantined: no automatic repairs until an operator releases it.
+            return
         active = self.db.doctor_tasks.find_one({"active_key": active_key}, **kwargs)
         if active is not None:
             if active.get("type") == "repair" and active.get("status") == "queued":
@@ -582,12 +595,14 @@ class MongoControlService:
         """Operator-initiated repair for a recorded run.
 
         Unlike the worker's automatic path this ignores failure-class
-        gating (a human decided the scrape doesn't work); per-entry
-        dedupe and the bounded repair budget still apply.
+        gating (a human decided the scrape doesn't work) and bypasses the
+        repair budget; per-entry dedupe applies, and a quarantined entry is
+        refused until it is released.
         """
         run = self.db.execution_runs.find_one({"_id": run_id})
         if run is None or not run.get("entry_id"):
             return None
+        self._refuse_if_quarantined(str(run["entry_id"]))
         entry_id = run["entry_id"]
         errors = [str(error) for error in run.get("errors") or []]
         failure_class = run.get("failure_class")
@@ -681,6 +696,7 @@ class MongoControlService:
         entry = self.db.entries.find_one({"_id": entry_id})
         if entry is None:
             return None
+        self._refuse_if_quarantined(entry_id)
         active = self.db.doctor_tasks.find_one({"active_key": entry_id})
         if active is not None and active.get("status") == "human_review_required":
             # Parked by the repair budget; this request is the human review.
@@ -724,6 +740,100 @@ class MongoControlService:
 
     def doctor_task_count(self) -> int:
         return self.db.doctor_tasks.count_documents({})
+
+    # --- entry quarantine and Doctor halt (spider_doctor.guard) -------------
+
+    @staticmethod
+    def _quarantine_view(document: dict) -> dict:
+        return {
+            "entry_id": document.get("entry_id"),
+            "active": bool(document.get("active")),
+            "by": document.get("by"),
+            "reason": document.get("reason"),
+            "since": document.get("since"),
+            "failures": int(document.get("failures", 0)),
+            "last_error": document.get("last_error"),
+        }
+
+    def quarantined_entries(self) -> dict[str, dict]:
+        return {
+            str(document["entry_id"]): self._quarantine_view(document)
+            for document in self.db.runtime_state.find(
+                {"_id": {"$regex": "^quarantine:"}, "active": True}
+            )
+            if document.get("entry_id")
+        }
+
+    def _refuse_if_quarantined(self, entry_id: str) -> None:
+        document = self.db.runtime_state.find_one(
+            {"_id": f"quarantine:{entry_id}", "active": True}, {"reason": 1}
+        )
+        if document is not None:
+            raise ValueError(
+                f"entry {entry_id} is quarantined ({document.get('reason') or 'no reason'}); "
+                "release it first"
+            )
+
+    def quarantine_entry(self, entry_id: str, reason: str | None) -> dict | None:
+        """Set an entry aside: no Doctor claims, automatic repairs or sweeps."""
+        if self.db.entries.find_one({"_id": entry_id}, {"_id": 1}) is None:
+            return None
+        now = datetime.now(UTC)
+        document = self.db.runtime_state.find_one_and_update(
+            {"_id": f"quarantine:{entry_id}"},
+            {
+                "$set": {
+                    "entry_id": entry_id,
+                    "active": True,
+                    "by": "operator",
+                    "reason": (reason or "").strip() or "quarantined by an operator",
+                    "since": now,
+                    "updated_at": now,
+                },
+                "$setOnInsert": {"failures": 0},
+            },
+            upsert=True,
+            return_document=ReturnDocument.AFTER,
+        )
+        return self._quarantine_view(document)
+
+    def release_quarantine(self, entry_id: str) -> dict | None:
+        if self.db.entries.find_one({"_id": entry_id}, {"_id": 1}) is None:
+            return None
+        now = datetime.now(UTC)
+        document = self.db.runtime_state.find_one_and_update(
+            {"_id": f"quarantine:{entry_id}"},
+            {
+                "$set": {
+                    "entry_id": entry_id,
+                    "active": False,
+                    "failures": 0,
+                    "released_at": now,
+                    "updated_at": now,
+                }
+            },
+            upsert=True,
+            return_document=ReturnDocument.AFTER,
+        )
+        return self._quarantine_view(document)
+
+    def doctor_halt(self) -> dict | None:
+        control = self.db.runtime_state.find_one({"_id": "doctor_control"}, {"breaker": 1}) or {}
+        breaker = control.get("breaker") or {}
+        if not breaker.get("open"):
+            return None
+        return {
+            "reason": breaker.get("reason"),
+            "since": breaker.get("since"),
+            "last_task": breaker.get("last_task"),
+            "last_error": breaker.get("last_error"),
+        }
+
+    def clear_doctor_halt(self) -> None:
+        self.db.runtime_state.update_one(
+            {"_id": "doctor_control"},
+            {"$set": {"breaker.open": False, "breaker.failures": 0, "updated_at": datetime.now(UTC)}},
+        )
 
     # --- doctor pause control ------------------------------------------------
 
@@ -867,6 +977,7 @@ class MongoControlService:
                 ]
             )
         }
+        quarantined = self.quarantined_entries()
         # View dicts, not Entry models: pre-contract entry documents lack
         # entry_id/businessname and must still be listable.
         return [
@@ -881,6 +992,7 @@ class MongoControlService:
                 "last_scraped_at": last_scraped.get(str(document["_id"])),
                 "last_run": last_runs.get(str(document["_id"])),
                 "last_doctor_task": last_tasks.get(str(document["_id"])),
+                "quarantine": quarantined.get(str(document["_id"])),
             }
             for document in self.db.entries.find().sort("updated_at", DESCENDING)
         ]
@@ -1017,6 +1129,7 @@ class MongoControlService:
             "execution_jobs": by_status(self.db.execution_jobs),
             "execution_runs": by_status(self.db.execution_runs),
             "doctor_paused": self.doctor_paused(),
+            "doctor_halted": self.doctor_halt(),
             "doctor_budget": self.doctor_budget(),
             "doctor_throughput": self._doctor_throughput(),
         }

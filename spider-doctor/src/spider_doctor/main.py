@@ -11,6 +11,7 @@ from pymongo import MongoClient
 
 from spider_doctor.budget import SubscriptionBudgetGate
 from spider_doctor.evidence import MongoEvidenceLoader
+from spider_doctor.guard import MongoGuard
 from spider_doctor.launcher import DockerHermesLauncher, LauncherConfig
 from spider_doctor.publisher import TrustedGitPublisher
 from spider_doctor.repository import MongoDoctorTaskRepository
@@ -104,6 +105,7 @@ def create_worker(settings: Settings) -> DoctorWorker:
         pause_check=doctor_paused,
         model_policy=model_policy,
         codex_model=settings.model,
+        guard=MongoGuard(db),
         verifier=DockerScraperVerifier(
             VerifierConfig(
                 image=settings.verifier_image,

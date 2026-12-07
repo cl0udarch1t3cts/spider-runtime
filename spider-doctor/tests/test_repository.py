@@ -301,3 +301,31 @@ def test_record_model_stamps_the_attempt_model_under_a_valid_lease() -> None:
     # A stale lease must not overwrite the stamp.
     assert repo.record_model(task.id, "wrong-token", "gpt-5.4", "openai") is False
     assert collection.find_one({"_id": "task-1"})["model"] == "qwen3-coder:free"
+
+
+def test_claim_skips_excluded_entries() -> None:
+    collection = mongomock.MongoClient().spider.doctor_tasks
+    quarantined = queued_task("quarantined", priority=90)
+    quarantined["entry_id"] = "bad-entry"
+    collection.insert_one(quarantined)
+    collection.insert_one(queued_task("normal", priority=10))
+    repo = MongoDoctorTaskRepository(collection)
+
+    claimed = repo.claim("doctor-1", exclude_entries={"bad-entry"})
+
+    assert claimed is not None and claimed.id == "normal"
+    assert repo.claim("doctor-1", exclude_entries={"bad-entry"}) is None
+
+
+def test_release_can_record_the_error() -> None:
+    collection = mongomock.MongoClient().spider.doctor_tasks
+    collection.insert_one(queued_task("refused"))
+    repo = MongoDoctorTaskRepository(collection)
+    claimed = repo.claim("doctor-1", lease_for=timedelta(minutes=5))
+
+    assert repo.release(claimed.id, claimed.lease.token, retry_after=timedelta(0), error="HTTP 403")
+
+    document = collection.find_one({"_id": "refused"})
+    assert document["status"] == "queued"
+    assert document["attempts"] == 0
+    assert document["last_error"] == "HTTP 403"

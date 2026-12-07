@@ -214,6 +214,7 @@ td {
 .status.running { color: var(--blue); }
 .status.queued { color: var(--amber); }
 .status.failed, .status.exhausted, .status.human_review_required { color: var(--red); }
+.status.quarantined { color: var(--amber); }
 
 .bar {
   position: relative;

@@ -30,6 +30,7 @@ const ERROR_FILTERS = [
   { key: "doctor", label: "Doctor failed" },
   { key: "either", label: "execution or Doctor failed" },
   { key: "none", label: "no errors" },
+  { key: "quarantined", label: "quarantined" },
 ] as const;
 type ErrorKey = (typeof ERROR_FILTERS)[number]["key"];
 
@@ -75,6 +76,8 @@ function matchesError(entry: EntryRow, key: ErrorKey): boolean {
       return execFailed(entry) || doctorFailed(entry);
     case "none":
       return !execFailed(entry) && !doctorFailed(entry);
+    case "quarantined":
+      return entry.quarantine?.active === true;
     default:
       return true;
   }
@@ -178,6 +181,33 @@ export function EntriesPanel({ entries }: { entries: EntryRow[] }) {
     }
   };
 
+  const setQuarantine = async (entry: EntryRow, quarantine: boolean) => {
+    note(entry.id, null);
+    let body: string | undefined;
+    if (quarantine) {
+      const reason = window.prompt(
+        `Quarantine ${entry.businessname ?? entry.id}: no Doctor work, automatic repairs or sweeps until released. Reason (optional):`,
+        "",
+      );
+      if (reason === null) return;
+      body = JSON.stringify({ reason });
+    }
+    try {
+      const response = await fetch(`/api/entry-quarantine/${encodeURIComponent(entry.id)}`, {
+        method: quarantine ? "POST" : "DELETE",
+        headers: body ? { "Content-Type": "application/json" } : undefined,
+        body,
+      });
+      if (!response.ok) {
+        note(entry.id, errorText(await response.json().catch(() => null), response.status), true);
+      } else {
+        note(entry.id, quarantine ? "quarantined" : "released from quarantine — shows with the next refresh");
+      }
+    } catch (exc) {
+      note(entry.id, String(exc), true);
+    }
+  };
+
   const select = (
     label: string,
     param: string,
@@ -247,6 +277,7 @@ export function EntriesPanel({ entries }: { entries: EntryRow[] }) {
               const taskQueued = entry.id in pendingTask && task?.id !== pendingTask[entry.id];
               const taskActive = taskQueued || TASK_ACTIVE.has(task?.status ?? "");
               const rowMessage = rowNote[entry.id];
+              const quarantine = entry.quarantine?.active ? entry.quarantine : null;
               return (
                 <tr key={entry.id}>
                   <td title={entry.id}>
@@ -258,6 +289,18 @@ export function EntriesPanel({ entries }: { entries: EntryRow[] }) {
                       {entry.businessname ?? entry.id}
                     </Link>
                     <div className="muted small">{entry.website ?? entry.id}</div>
+                    {quarantine ? (
+                      <div
+                        title={`Quarantined by ${quarantine.by ?? "?"}: ${quarantine.reason ?? ""}${
+                          quarantine.last_error ? `\nLast error: ${quarantine.last_error.slice(0, 300)}` : ""
+                        }`}
+                      >
+                        <StatusBadge value="quarantined" />{" "}
+                        <span className="muted small">
+                          by {quarantine.by} <Ago iso={quarantine.since} />
+                        </span>
+                      </div>
+                    ) : null}
                   </td>
                   <td title={run?.error ?? run?.failure_class ?? ""}>
                     {runQueued ? (
@@ -321,9 +364,11 @@ export function EntriesPanel({ entries }: { entries: EntryRow[] }) {
                     </button>{" "}
                     <button
                       className="action"
-                      disabled={taskActive}
+                      disabled={taskActive || quarantine !== null}
                       title={
-                        taskActive
+                        quarantine
+                          ? "Quarantined: release the entry first"
+                          : taskActive
                           ? `A ${task?.type} task is already ${task?.status}`
                           : entry.scraper_release
                             ? "Send to the Doctor: repair the scraper from its latest run (uses LLM budget when claimed)"
@@ -332,6 +377,17 @@ export function EntriesPanel({ entries }: { entries: EntryRow[] }) {
                       onClick={() => doctor(entry)}
                     >
                       doctor
+                    </button>{" "}
+                    <button
+                      className="chip"
+                      title={
+                        quarantine
+                          ? "Release: the Doctor and the sweeps may work on this entry again"
+                          : "Quarantine: no Doctor work, automatic repairs or sweeps until released"
+                      }
+                      onClick={() => setQuarantine(entry, quarantine === null)}
+                    >
+                      {quarantine ? "release" : "quarantine"}
                     </button>
                     {rowMessage ? (
                       <div className={rowMessage.error ? "error" : "muted small"}>

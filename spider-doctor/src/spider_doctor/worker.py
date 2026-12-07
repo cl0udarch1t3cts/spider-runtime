@@ -13,6 +13,7 @@ from typing import Any, Protocol
 from spider_contract import RecordExpectations, expectations_after_activation
 
 from spider_doctor.budget import BudgetDecision
+from spider_doctor.guard import systemic_signature
 from spider_doctor.model_policy import budget_fallback, resolve_model
 from spider_doctor.models import DoctorResult, DoctorStatus, DoctorTask
 from spider_doctor.verifier import VerificationError
@@ -86,6 +87,15 @@ class BudgetGate(Protocol):
     def check(self) -> BudgetDecision: ...
 
 
+class Guard(Protocol):
+    def halted(self) -> str | None: ...
+    def quarantined(self) -> set[str]: ...
+    def systemic_failure(self, task_id: str, error: str) -> bool: ...
+    def healthy(self) -> None: ...
+    def terminal_failure(self, entry_id: str, error: str) -> bool: ...
+    def entry_succeeded(self, entry_id: str) -> None: ...
+
+
 class DoctorWorker:
     def __init__(
         self,
@@ -104,6 +114,7 @@ class DoctorWorker:
         model_policy: Callable[[], dict | None] | None = None,
         codex_model: str = "gpt-6.2-sol",
         verifier: ScraperVerifier | None = None,
+        guard: Guard | None = None,
     ) -> None:
         self.repository = repository
         self.evidence_loader = evidence_loader
@@ -123,6 +134,8 @@ class DoctorWorker:
         self.model_policy = model_policy
         self.codex_model = codex_model
         self.verifier = verifier
+        self.guard = guard
+        self._halt_logged = False
 
     def _policy_document(self) -> dict | None:
         if self.model_policy is None:
@@ -145,10 +158,27 @@ class DoctorWorker:
             self._pause_logged = False
         return paused
 
+    def _halted(self) -> bool:
+        if self.guard is None:
+            return False
+        reason = self.guard.halted()
+        if reason and not self._halt_logged:
+            logger.error("Doctor is halted (%s): resume it from the console", reason)
+            self._halt_logged = True
+        elif not reason and self._halt_logged:
+            logger.info("Doctor halt cleared: resuming task processing")
+            self._halt_logged = False
+        return reason is not None
+
     def process_one(self) -> DoctorResult | None:
-        if self._paused():
+        if self._paused() or self._halted():
             return None
-        task = self.repository.claim(self.worker_id, lease_for=self.lease_for)
+        claim_options = {}
+        if self.guard is not None:
+            quarantined = self.guard.quarantined()
+            if quarantined:
+                claim_options["exclude_entries"] = quarantined
+        task = self.repository.claim(self.worker_id, lease_for=self.lease_for, **claim_options)
         if task is None:
             return None
         if task.lease is None:
@@ -342,11 +372,31 @@ class DoctorWorker:
                     task.id, task.lease.token, published_sha
                 ):
                     raise RuntimeError("Doctor task lease was lost before publication completion")
+                if self.guard is not None:
+                    self.guard.healthy()
+                    self.guard.entry_succeeded(task.entry_id)
             return result
         except Exception as exc:
             attempt_seconds = round(time.monotonic() - attempt_started, 1)
             error = f"{type(exc).__name__}: {exc}"[:4000]
             error += f" (attempt_seconds={attempt_seconds})"
+            if self.guard is not None and systemic_signature(error):
+                # The broker or provider refused the request: not this task's
+                # fault. Refund the attempt and let the breaker count it.
+                released = self.repository.release(
+                    task.id, task.lease.token, retry_after=timedelta(0), error=error
+                )
+                if not released:
+                    raise RuntimeError("Doctor task lease was lost while releasing a refusal") from exc
+                self.guard.systemic_failure(task.id, error)
+                return DoctorResult(
+                    status=DoctorStatus.FAILED,
+                    summary="Doctor attempt refused by the broker or provider; attempt refunded",
+                    errors=[error],
+                    metadata={"task_status": str(DoctorStatus.QUEUED)},
+                )
+            if self.guard is not None:
+                self.guard.healthy()
             failure_status = self.repository.fail_attempt(
                 task.id,
                 task.lease.token,
@@ -356,6 +406,11 @@ class DoctorWorker:
             )
             if failure_status is None:
                 raise RuntimeError("Doctor task lease was lost while recording failure") from exc
+            if self.guard is not None and failure_status in (
+                DoctorStatus.EXHAUSTED,
+                DoctorStatus.FAILED,
+            ):
+                self.guard.terminal_failure(task.entry_id, error)
             return DoctorResult(
                 status=DoctorStatus.FAILED,
                 summary="Doctor attempt failed before publishing a verified patch",

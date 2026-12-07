@@ -44,6 +44,24 @@ export interface EntryRow {
   last_scraped_at: string | null;
   last_run?: EntryRunSummary | null;
   last_doctor_task?: EntryTaskSummary | null;
+  quarantine?: Quarantine | null;
+}
+
+export interface Quarantine {
+  entry_id: string | null;
+  active: boolean;
+  by: string | null;
+  reason: string | null;
+  since: string | null;
+  failures: number;
+  last_error: string | null;
+}
+
+export interface DoctorHalt {
+  reason: string | null;
+  since: string | null;
+  last_task: string | null;
+  last_error: string | null;
 }
 
 export interface EntryRunSummary {
@@ -74,6 +92,7 @@ export interface Overview {
       execution_jobs: Record<string, number>;
       execution_runs: Record<string, number>;
       doctor_paused?: boolean;
+      doctor_halted?: DoctorHalt | null;
       doctor_budget?: {
         daily_percent: number | null;
         reserve_percent: number | null;

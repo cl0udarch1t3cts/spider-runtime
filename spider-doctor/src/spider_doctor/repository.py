@@ -65,6 +65,7 @@ class MongoDoctorTaskRepository:
         *,
         now: datetime | None = None,
         lease_for: timedelta = timedelta(minutes=30),
+        exclude_entries: set[str] | frozenset[str] = frozenset(),
     ) -> DoctorTask | None:
         now = now or datetime.now(UTC)
         eligible = self._eligible
@@ -162,6 +163,9 @@ class MongoDoctorTaskRepository:
                         ]
                     },
                     eligible,
+                    # Quarantined entries (spider_doctor.guard) are skipped for
+                    # fresh work; durable candidates above still publish.
+                    {"entry_id": {"$nin": sorted(exclude_entries)}},
                 ],
                 "$expr": {"$lt": ["$attempts", "$max_attempts"]},
             },
@@ -189,11 +193,21 @@ class MongoDoctorTaskRepository:
         *,
         now: datetime | None = None,
         retry_after: timedelta = timedelta(minutes=30),
+        error: str | None = None,
     ) -> bool:
         """Return a claimed generation task to the queue without consuming
         the attempt claim() charged for it. Deferrals (e.g. the subscription
-        budget gate) are not failures and must not eat the retry budget."""
+        budget gate) and systemic refusals are not the task's failures and
+        must not eat the retry budget."""
         now = now or datetime.now(UTC)
+        set_values: dict = {
+            "status": str(DoctorStatus.QUEUED),
+            "lease": None,
+            "available_at": now + retry_after,
+            "updated_at": now,
+        }
+        if error is not None:
+            set_values["last_error"] = error[:4000]
         outcome = self.collection.update_one(
             {
                 "_id": task_id,
@@ -202,15 +216,7 @@ class MongoDoctorTaskRepository:
                 "lease.expires_at": {"$gt": now},
                 "candidate_sha": {"$exists": False},
             },
-            {
-                "$set": {
-                    "status": str(DoctorStatus.QUEUED),
-                    "lease": None,
-                    "available_at": now + retry_after,
-                    "updated_at": now,
-                },
-                "$inc": {"attempts": -1},
-            },
+            {"$set": set_values, "$inc": {"attempts": -1}},
         )
         return outcome.modified_count == 1
 
