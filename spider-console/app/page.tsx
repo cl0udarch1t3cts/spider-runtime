@@ -6,7 +6,7 @@ import { EntriesPanel } from "@/components/entries-panel";
 import { useOverview } from "@/components/overview-provider";
 import { Ago } from "@/components/ago";
 import { StatusBadge } from "@/components/status-badge";
-import { duration, isLive, sha, sortedStatusCounts, runDuration, taskDuration } from "@/lib/types";
+import { duration, isLive, sortedStatusCounts, taskDuration } from "@/lib/types";
 
 /** Part-to-whole of Doctor tasks by status: a donut with the total in the
  *  middle. Slice colors reuse the status colors; the legend beside it (with
@@ -183,29 +183,6 @@ export default function OverviewPage() {
   const scrapeAll = () => sweep("/api/scrape-all", "full sweep");
   const scrapeFailedSweep = () => sweep("/api/scrape-failed", "retry of failing entries");
 
-  const retry = async (entryId: string) => {
-    setRetryNote(`enqueueing ${entryId}…`);
-    try {
-      const response = await fetch("/api/refresh", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ entryId }),
-      });
-      const body = await response.json().catch(() => null);
-      if (response.ok) {
-        setRetryNote(
-          `job ${String(body?.id ?? "").slice(0, 12)} queued for ${entryId} — a fresh run appears once the worker picks it up`,
-        );
-      } else {
-        setRetryNote(
-          `${entryId}: ${String(body?.detail ?? body?.error ?? `HTTP ${response.status}`)}`,
-        );
-      }
-    } catch (exc) {
-      setRetryNote(`${entryId}: ${String(exc)}`);
-    }
-  };
-
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
@@ -232,11 +209,9 @@ export default function OverviewPage() {
   const { executor, usage } = data;
   const stats = executor.stats;
   const tasks = executor.tasks ?? [];
-  const runs = executor.runs ?? [];
   const budget = usage && !usage.error ? usage.budget : null;
   const openrouter = usage && !usage.error ? (usage.openrouter ?? null) : null;
   const live = tasks.filter(isLive);
-  const recentRuns = runs.slice(0, 10);
 
   return (
     <div className="grid">
@@ -289,72 +264,6 @@ export default function OverviewPage() {
         ) : (
           <p className="error">{executor.error ?? "stats unavailable"}</p>
         )}
-      </section>
-
-      <section className="panel wide">
-        <h2>
-          Recent runs{" "}
-          <Link className="more" href="/runs?filter=all">
-            all runs →
-          </Link>
-        </h2>
-        <div className="scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>run</th>
-                <th>entry</th>
-                <th>status</th>
-                <th>failure</th>
-                <th title="Model/provider that built the scraper used by this run">built by</th>
-                <th>release</th>
-                <th>started</th>
-                <th title="Wall-clock time from run start to finish">duration</th>
-                <th>actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {recentRuns.map((run) => (
-                <tr key={run.id}>
-                  <td>
-                    <Link
-                      className="link"
-                      title="Open this run's scraper log"
-                      href={`/runs/${encodeURIComponent(run.id)}`}
-                    >
-                      {run.id.slice(0, 12)}
-                    </Link>
-                  </td>
-                  <td>
-                    <Link
-                      className="link"
-                      href={`/entries/${encodeURIComponent(run.entry_id)}`}
-                    >
-                      {run.entry_id}
-                    </Link>
-                  </td>
-                  <td>
-                    <StatusBadge value={run.status} />
-                  </td>
-                  <td>{run.failure_class ?? "—"}</td>
-                  <td className="muted" title={run.scraper_provider ?? ""}>{run.scraper_model ?? "—"}</td>
-                  <td>{sha(run.scraper_release)}</td>
-                  <td><Ago iso={run.started_at} /></td>
-                  <td>{runDuration(run.started_at, run.finished_at)}</td>
-                  <td className="actions">
-                    <button
-                      className="action"
-                      title="Run this entry's scraper again now (deterministic, no LLM)"
-                      onClick={() => retry(run.entry_id)}
-                    >
-                      retry
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
       </section>
 
       <div className="panel-row">
