@@ -100,6 +100,21 @@ def test_command_has_fail_closed_container_boundaries(tmp_path: Path) -> None:
     assert command[-1].startswith("Repair or create exactly one deterministic scraper")
 
 
+def test_agent_file_tools_may_write_the_workspace_and_result(tmp_path: Path) -> None:
+    # The pinned stock image sets HERMES_WRITE_SAFE_ROOT=/opt/data, so its
+    # write_file/patch tools refused every write to /workspace and /result:
+    # tasks ended in "the repository edit tools rejected writes to /workspace".
+    # The rail stays on, pointed at exactly the directories a task may write.
+    config = LauncherConfig(image=DIGEST, hermes_home=tmp_path / "hermes", timeout_seconds=600)
+    command = DockerHermesLauncher(config).build_command(
+        task(),
+        workspace=tmp_path / "workspace",
+        task_file=tmp_path / "task.json",
+        output_dir=tmp_path / "output",
+    )
+    assert "--env=HERMES_WRITE_SAFE_ROOT=/workspace:/result:/opt/data" in command
+
+
 def test_command_mounts_scoped_broker_token_without_embedding_secret(tmp_path: Path) -> None:
     token_file = tmp_path / "proxy-token"
     token_file.write_text("scoped-broker-token\n")

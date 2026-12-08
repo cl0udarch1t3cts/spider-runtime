@@ -200,6 +200,9 @@ class DockerHermesLauncher:
             "--env=UV_CACHE_DIR=/tmp/uv-cache",
             "--env=PIP_CACHE_DIR=/tmp/pip-cache",
             "--env=XDG_CACHE_HOME=/tmp/cache",
+            # The stock image confines its file tools to /opt/data; the task's
+            # writable mounts are /workspace and /result.
+            "--env=HERMES_WRITE_SAFE_ROOT=/workspace:/result:/opt/data",
             "--tmpfs=/run:rw,noexec,nosuid,nodev,size=64m",
             "--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=512m",
             f"--volume={mounted_home}:/opt/data:rw",
