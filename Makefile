@@ -11,7 +11,7 @@ WAIT         := --wait --wait-timeout 180
 
 .DEFAULT_GOAL := help
 
-.PHONY: help status health usage reauth conversation requeue-codex-rejected console console-down console-logs \
+.PHONY: help status health usage reauth conversation requeue-codex-rejected rebuild-batch console console-down console-logs \
 	up start-doctor stop stop-doctor stop-doctor-stack \
 	stop-executor-apps down restart-doctor restart-worker restart-api \
 	restart-runner restart-mongo restart-all pull update update-doctor \
@@ -43,6 +43,11 @@ console-logs: ## Recent console logs
 
 conversation: ## Show a Doctor task's Hermes transcript: make conversation TASK=<id> (omit TASK to list recent)
 	@python3 $(DOCTOR_DIR)/scripts/doctor-conversation.py $(TASK)
+
+rebuild-batch: ## Queue the next staged scraper rebuild batch (fills the Doctor queue to 20): make rebuild-batch [ARGS="--apply"] (dry run without --apply)
+	cd $(EXECUTOR_DIR) && docker compose run --rm --no-deps --entrypoint python \
+		-v $(EXECUTOR_DIR)/scripts:/scripts:ro api \
+		/scripts/rebuild_batch.py $(ARGS)
 
 requeue-codex-rejected: ## Requeue tasks exhausted by the Codex "model not supported" rejection: make requeue-codex-rejected [ARGS="--first <entry_id> --apply"] (dry run without --apply)
 	cd $(DOCTOR_DIR) && docker compose run --rm --no-deps --entrypoint python \

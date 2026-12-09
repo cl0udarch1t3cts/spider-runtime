@@ -593,7 +593,10 @@ curl -s -X POST http://127.0.0.1:8000/api/v1/doctor-tasks/retry \
 A retry never touches `running`, `queued` or `succeeded` tasks, never creates
 a second active task for an entry, and skips repair tasks whose failure class
 the Doctor does not claim (they would wait forever). Each retry is recorded on
-the task in `retries` (time, previous status, attempts and error).
+the task in `retries` (time, previous status, attempts, error and result) and
+clears the task's `last_error` and `result`, so a requeued task never shows
+the previous attempt's outcome as its own. `make requeue-codex-rejected`
+does the same.
 
 ### Repair budget
 
@@ -604,6 +607,40 @@ entries panel, Runs page) always queues a repair, and on an entry whose task
 is parked as `human_review_required` it requeues that task. Each request
 still increments `repair_attempts`, and tasks record `requested_by`
 (`operator` or `executor`).
+
+## Staged scraper rebuild
+
+Since 2026-12-08 a record carries only `OPENING_HOURS` (with exceptional
+days), `MENU` (current menu, week plans, PDFs with text) and `JOBS`
+(including job portals the site links to). Scrapers stay pinned at their
+release, so old ones keep running: the Executor ignores and strips their
+retired fields and only warns about legacy value shapes. Each is rebuilt
+once, in batches, by re-registration (a `create` task at the current
+spider-scripts HEAD; the agent rewrites the existing scraper):
+
+```bash
+make rebuild-batch                  # dry run: remaining count + next batch
+make rebuild-batch ARGS="--apply"   # register it
+```
+
+A run tops the Doctor queue up to 20 queued tasks (`--limit`), picking the
+oldest provisioned entries without a `create` task since the cutover
+(`--since`, default 2026-12-08), without an active task and not
+quarantined. Run it once a day while the subscription budget gate paces
+the queue; it is idempotent, so a second run on the same day adds nothing
+while the batch is still queued. Watch the first batch's failures before
+running the next.
+
+Until an entry is rebuilt, do not send it to **repair**: a repair works at
+the failing run's pinned release, which has none of the new `core`
+modules, so the publish gate (offline test, canonical shapes) refuses it
+and the attempt budget is spent for nothing. Rebuild it instead by
+re-registering it (`POST /api/v1/register` with its unchanged name and
+address, see "Register an entry").
+
+Deploy order for the cutover: spider-scripts first (the new `core`
+modules), then the Executor (OCR in the runner image), then the Doctor
+(gate, verifier image with Tesseract and pytest).
 
 ## Doctor halt and entry quarantine
 
