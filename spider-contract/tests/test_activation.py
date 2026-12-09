@@ -16,12 +16,12 @@ def result(**metadata):
 
 def test_contract_from_explicit_field_lists() -> None:
     contract = entry_contract_from_doctor_result(
-        result(website=SITE, extracted_fields=["NAME", "PHONE"], null_fields=["MENU"])
+        result(website=SITE, extracted_fields=["OPENING_HOURS", "JOBS"], null_fields=["MENU"])
     )
     assert contract == {
         "website": SITE,
         "validation": {
-            "required_fields": ["NAME", "PHONE"],
+            "required_fields": ["OPENING_HOURS", "JOBS"],
             "allowed_null_fields": ["MENU"],
             "minimum_non_null_fields": 2,
             "allowed_source_hosts": ["www.example.ch"],
@@ -31,9 +31,9 @@ def test_contract_from_explicit_field_lists() -> None:
 
 def test_contract_from_live_run_fields_shape() -> None:
     contract = entry_contract_from_doctor_result(
-        result(website=SITE, live_run_fields={"NAME": "Example", "MENU": None})
+        result(website=SITE, live_run_fields={"OPENING_HOURS": "Example", "MENU": None})
     )
-    assert contract["validation"]["required_fields"] == ["NAME"]
+    assert contract["validation"]["required_fields"] == ["OPENING_HOURS"]
     assert contract["validation"]["allowed_null_fields"] == ["MENU"]
 
 
@@ -58,9 +58,9 @@ def test_contract_rejects_non_object_metadata() -> None:
 
 
 def test_effective_expectations_default_to_the_entry_website_host() -> None:
-    expectations = effective_expectations({"required_fields": ["NAME"]}, SITE)
+    expectations = effective_expectations({"required_fields": ["OPENING_HOURS"]}, SITE)
     assert expectations == RecordExpectations(
-        required_fields=["NAME"], allowed_source_hosts=["www.example.ch"]
+        required_fields=["OPENING_HOURS"], allowed_source_hosts=["www.example.ch"]
     )
 
 
@@ -74,11 +74,11 @@ def test_effective_expectations_without_website_allow_no_host() -> None:
 
 
 def test_activation_applies_the_result_contract_over_the_entry() -> None:
-    entry = {"website": "https://old.example.ch/", "validation": {"required_fields": ["OLD"]}}
+    entry = {"website": "https://old.example.ch/", "validation": {"required_fields": ["MENU"]}}
     expectations = expectations_after_activation(
-        result(website=SITE, extracted_fields=["NAME"], null_fields=[]), entry
+        result(website=SITE, extracted_fields=["OPENING_HOURS"], null_fields=[]), entry
     )
-    assert expectations.required_fields == ["NAME"]
+    assert expectations.required_fields == ["OPENING_HOURS"]
     assert expectations.minimum_non_null_fields == 1
     assert expectations.allowed_source_hosts == ["www.example.ch"]
 
@@ -88,10 +88,10 @@ def test_activation_keeps_the_entry_rules_when_the_result_has_none() -> None:
     # without field lists is still held to the entry's existing rules.
     entry = {
         "website": "https://old.example.ch/",
-        "validation": {"required_fields": ["OLD"], "minimum_non_null_fields": 1},
+        "validation": {"required_fields": ["MENU"], "minimum_non_null_fields": 1},
     }
     expectations = expectations_after_activation(result(website=SITE), entry)
-    assert expectations.required_fields == ["OLD"]
+    assert expectations.required_fields == ["MENU"]
     assert expectations.minimum_non_null_fields == 1
     assert expectations.allowed_source_hosts == ["www.example.ch"]
 

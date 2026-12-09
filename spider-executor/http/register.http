@@ -10,14 +10,13 @@ Content-Type: application/json
   "scraper_release": "a96ce24c9028669507e83d1341989ede9190afe1",
   "validation": {
     "required_fields": [
-      "NAME",
-      "EMAIL",
-      "PHONE_NUMBER"
-    ],
-    "allowed_null_fields": [
+      "OPENING_HOURS",
       "MENU"
     ],
-    "minimum_non_null_fields": 6,
+    "allowed_null_fields": [
+      "JOBS"
+    ],
+    "minimum_non_null_fields": 2,
     "allowed_source_hosts": [
       "doryunddu.ch",
       "www.doryunddu.ch"

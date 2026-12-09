@@ -64,7 +64,7 @@ def main() -> None:
     record = ScrapedRecord(
         entry_id="example",
         website="https://example.com",
-        fields={"NAME": {"value": "Example", "source": "https://example.com"}},
+        fields={"MENU": {"value": "Example", "source": "https://example.com"}},
     )
     artifact = Artifact(
         key=f"runs/{run.id}/output.json",
@@ -73,7 +73,7 @@ def main() -> None:
     )
     assert service.complete_success(claimed, run, record, artifact)
     assert service.get_job(claimed.id).status == JobStatus.SUCCEEDED
-    assert service.get_record(run.id).fields["NAME"].value == "Example"
+    assert service.get_record(run.id).fields["MENU"].value == "Example"
     client.drop_database(db.name)
     print("real MongoDB transaction smoke test passed")
 

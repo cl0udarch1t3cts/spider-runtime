@@ -16,6 +16,16 @@ EntryId = Annotated[
 ]
 
 
+# The fields a record carries. NAME, EMAIL, PHONE_NUMBER, SHORT_DESCRIPTION and
+# DESCRIPTION were retired on 2026-12-08: scrapers activated before then still
+# emit them, and validation ignores them, storage strips them.
+RECORD_FIELDS: tuple[str, ...] = ("OPENING_HOURS", "MENU", "JOBS")
+# Fields whose content the business may publish through a third-party host (a
+# job portal, a document CDN): accepted from any host when ``via`` names the
+# page on the verified site that links to or embeds it.
+OFFSITE_FIELDS: frozenset[str] = frozenset({"MENU", "JOBS"})
+
+
 def utcnow() -> datetime:
     return datetime.now(UTC)
 
@@ -23,6 +33,9 @@ def utcnow() -> datetime:
 class ScrapedField(BaseModel):
     value: Any = None
     source: str | None = None
+    # For OFFSITE_FIELDS only: the page on the verified site that links to or
+    # embeds ``source``.
+    via: str | None = None
 
 
 class ScrapedRecord(BaseModel):
@@ -38,3 +51,10 @@ class ValidationResult(BaseModel):
     non_null_field_count: int
     errors: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+
+
+def retain_record_fields(record: ScrapedRecord) -> ScrapedRecord:
+    """A copy of ``record`` holding only RECORD_FIELDS, for storage."""
+    return record.model_copy(
+        update={"fields": {name: field for name, field in record.fields.items() if name in RECORD_FIELDS}}
+    )

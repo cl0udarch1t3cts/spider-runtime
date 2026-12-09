@@ -250,10 +250,7 @@ def test_concurrent_candidates_merge_shared_tracking_files(tmp_path: Path) -> No
         registry.write_text(
             f'{{\n  "schema_version": 1,\n  "entries": [{{"entry_id": "{entry_id}"}}]\n}}\n'
         )
-        verify = workspace / "tests" / "verify.py"
-        verify.write_text(verify.read_text() + f"def verify_{entry_id}():\n    pass\n")
-        test_list = workspace / "tests" / "test_verify.py"
-        test_list.write_text(test_list.read_text() + f"# {entry_id}\n")
+        (scraper / "test_scrape.py").write_text("def test_scrape():\n    pass\n")
         changed = manager.validate_changes(workspace, entry_id)
         return workspace, publisher.create_candidate(workspace, changed, f"create {entry_id}")
 
@@ -269,7 +266,30 @@ def test_concurrent_candidates_merge_shared_tracking_files(tmp_path: Path) -> No
 
     registry = json.loads(git(remote, "show", "main:registry.json"))
     assert {e["entry_id"] for e in registry["entries"]} == {"EntryA", "EntryB"}
-    verify = git(remote, "show", "main:tests/verify.py")
-    assert "def verify_EntryA" in verify and "def verify_EntryB" in verify
-    test_list = git(remote, "show", "main:tests/test_verify.py")
-    assert "# EntryA" in test_list and "# EntryB" in test_list
+    assert git(remote, "show", "main:scrapers/EntryA/test_scrape.py")
+    assert git(remote, "show", "main:scrapers/EntryB/test_scrape.py")
+    # The legacy verify files are frozen: nothing is merged into them.
+    assert git(remote, "show", "main:tests/verify.py") == "# verify sections"
+
+
+def test_edits_to_the_frozen_legacy_verify_files_are_reverted(tmp_path: Path) -> None:
+    # A line-union merge of these Python files left them unparseable (spliced
+    # functions) for months; scrapers now test themselves in
+    # scrapers/<entry_id>/test_scrape.py, and an agent's edit of the legacy
+    # files is undone instead of published or failing the attempt.
+    source, release = origin(tmp_path)
+    (source / "tests").mkdir(exist_ok=True)
+    (source / "tests" / "verify.py").write_text("# legacy\n")
+    git(source, "add", ".")
+    git(source, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "legacy")
+    release = git(source, "rev-parse", "HEAD")
+    manager = GitWorkspace(source, tmp_path / "work")
+    workspace = manager.prepare("task-1", release)
+    scraper = workspace / "scrapers" / "example"
+    scraper.mkdir(parents=True, exist_ok=True)
+    (scraper / "scrape.py").write_text("pass\n")
+    (workspace / "tests" / "verify.py").write_text("# legacy\ndef test_example():\n    pass\n")
+
+    assert manager.validate_changes(workspace, "example") == ["scrapers/example/scrape.py"]
+    assert (workspace / "tests" / "verify.py").read_text() == "# legacy\n"
+    assert "verify.py" not in (workspace / ".git" / "info" / "attributes").read_text()

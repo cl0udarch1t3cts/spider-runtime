@@ -30,7 +30,7 @@ def successful_result() -> RunnerResult:
         record=ScrapedRecord(
             entry_id="example",
             website="https://example.com",
-            fields={"NAME": {"value": "Example", "source": "https://example.com"}},
+            fields={"MENU": {"value": "Example", "source": "https://example.com"}},
         ),
         output_artifact=Artifact(key="runs/x/output.json", size_bytes=1, sha256="0" * 64),
         scraper_release=RELEASE,
@@ -62,7 +62,7 @@ def test_worker_persists_successful_run_and_record() -> None:
     service.put_entry(
         activated_entry(
             website="https://example.com",
-            validation={"required_fields": ["NAME"], "minimum_non_null_fields": 1},
+            validation={"required_fields": ["MENU"], "minimum_non_null_fields": 1},
         )
     )
     job = service.enqueue(ExecutionJob(entry_id="example", idempotency_key="one"))
@@ -74,7 +74,7 @@ def test_worker_persists_successful_run_and_record() -> None:
     assert run.status == JobStatus.SUCCEEDED
     assert service.get_job(job.id).status == JobStatus.SUCCEEDED
     assert len(service.list_runs("example")) == 1
-    assert service.get_record(run.record_id).fields["NAME"].value == "Example"
+    assert service.get_record(run.record_id).fields["MENU"].value == "Example"
     assert service.doctor_task_count() == 0
 
 
@@ -83,7 +83,7 @@ def test_worker_persists_bounded_stderr_log_tail_on_success_and_failure() -> Non
     service.put_entry(
         activated_entry(
             website="https://example.com",
-            validation={"required_fields": ["NAME"], "minimum_non_null_fields": 1},
+            validation={"required_fields": ["MENU"], "minimum_non_null_fields": 1},
         )
     )
     service.enqueue(ExecutionJob(entry_id="example", idempotency_key="one"))
@@ -287,7 +287,7 @@ def test_release_mismatch_fails_before_accepting_record() -> None:
         activated_entry(
             website="https://example.com",
             scraper_release="expected-sha",
-            validation={"required_fields": ["NAME"]},
+            validation={"required_fields": ["MENU"]},
         )
     )
     service.db.runtime_state.replace_one(
@@ -315,12 +315,12 @@ def test_semantic_failure_creates_one_doctor_task() -> None:
     service.put_entry(
         activated_entry(
             website="https://example.com",
-            validation={"required_fields": ["NAME"]},
+            validation={"required_fields": ["MENU"]},
         )
     )
     bad = successful_result()
-    bad.record.fields["NAME"].value = None
-    bad.record.fields["NAME"].source = None
+    bad.record.fields["MENU"].value = None
+    bad.record.fields["MENU"].source = None
     service.enqueue(ExecutionJob(entry_id="example", idempotency_key="bad-1"))
     service.enqueue(ExecutionJob(entry_id="example", idempotency_key="bad-2"))
     worker = ExecutorWorker(service, FakeRunner(bad), worker_id="worker-1")
@@ -346,12 +346,12 @@ def test_new_failure_does_not_retarget_running_or_reviewable_doctor_task() -> No
     service.put_entry(
         activated_entry(
             website="https://example.com",
-            validation={"required_fields": ["NAME"]},
+            validation={"required_fields": ["MENU"]},
         )
     )
     bad = successful_result()
-    bad.record.fields["NAME"].value = None
-    bad.record.fields["NAME"].source = None
+    bad.record.fields["MENU"].value = None
+    bad.record.fields["MENU"].source = None
     service.enqueue(ExecutionJob(entry_id="example", idempotency_key="initial-failure"))
     worker = ExecutorWorker(service, FakeRunner(bad), worker_id="worker-1")
     initial = worker.process_one()
@@ -373,7 +373,7 @@ def test_new_failure_does_not_retarget_queued_create_task() -> None:
     service.put_entry(
         activated_entry(
             website="https://example.com",
-            validation={"required_fields": ["NAME"]},
+            validation={"required_fields": ["MENU"]},
         )
     )
     service.db.doctor_tasks.insert_one(
@@ -390,8 +390,8 @@ def test_new_failure_does_not_retarget_queued_create_task() -> None:
         }
     )
     bad = successful_result()
-    bad.record.fields["NAME"].value = None
-    bad.record.fields["NAME"].source = None
+    bad.record.fields["MENU"].value = None
+    bad.record.fields["MENU"].source = None
     service.enqueue(ExecutionJob(entry_id="example", idempotency_key="repair-failure"))
 
     ExecutorWorker(service, FakeRunner(bad), worker_id="worker-1").process_one()
@@ -411,7 +411,7 @@ def test_worker_accepts_run_from_descendant_release_and_records_actual_sha() -> 
     service.put_entry(
         activated_entry(
             website="https://example.com",
-            validation={"required_fields": ["NAME"], "minimum_non_null_fields": 1},
+            validation={"required_fields": ["MENU"], "minimum_non_null_fields": 1},
         )
     )
     service.enqueue(ExecutionJob(entry_id="example", idempotency_key="descendant"))
@@ -477,3 +477,21 @@ def test_run_carries_the_scraper_builder_model_and_provider() -> None:
     stored = service.list_runs("example")[0]
     assert stored.scraper_model == "qwen3-coder"
     assert stored.scraper_provider == "openrouter"
+
+
+def test_worker_stores_only_the_current_record_fields() -> None:
+    # Scrapers pinned at an old release still emit retired fields (NAME,
+    # PHONE_NUMBER, ...); they are neither validated nor stored.
+    service = make_service()
+    service.put_entry(activated_entry(website="https://example.com"))
+    service.enqueue(ExecutionJob(entry_id="example", idempotency_key="one"))
+    result = successful_result()
+    result.record.fields["NAME"] = {"value": "Example AG", "source": "https://example.com"}
+    result.record.fields["PHONE_NUMBER"] = {"value": "+41 31 000 00 00", "source": "https://example.com"}
+    worker = ExecutorWorker(service, FakeRunner(result), worker_id="worker-1")
+
+    run = worker.process_one()
+
+    assert run.status == JobStatus.SUCCEEDED
+    stored = service.get_record(run.record_id)
+    assert set(stored.fields) == {"MENU"}

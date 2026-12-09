@@ -3,12 +3,16 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from typing import Protocol
-from spider_contract import effective_expectations, validate_record
+
+from spider_contract import (
+    effective_expectations,
+    retain_record_fields,
+    validate_record,
+)
 
 from spider_executor.artifacts import LocalArtifactStore
 from spider_executor.failure import classify_runner_failure
 from spider_executor.models import ExecutionRun, FailureClass, JobStatus, RunnerResult
-
 
 # Bounded scraper-log excerpt kept on each run document.
 LOG_TAIL_CHARS = 16_384
@@ -145,7 +149,10 @@ class ExecutorWorker:
                 validation.errors,
             )
 
-        completed = self.service.complete_success(job, run, result.record, result.output_artifact)
+        # Scrapers pinned at older releases still emit retired fields; only
+        # the current record fields are stored.
+        record = retain_record_fields(result.record)
+        completed = self.service.complete_success(job, run, record, result.output_artifact)
         if not completed:
             run.status = JobStatus.FAILED
             run.failure_class = FailureClass.UNKNOWN

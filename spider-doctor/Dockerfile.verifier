@@ -9,11 +9,22 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
-# Keep these in step with spider-scripts/pyproject.toml.
+# OCR for scanned menu PDFs (core.pdf.ocr_pdf_text), as in the Executor's
+# runner image, so the gate sees what production will extract.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        tesseract-ocr tesseract-ocr-deu tesseract-ocr-fra tesseract-ocr-ita tesseract-ocr-eng \
+    && rm -rf /var/lib/apt/lists/*
+
+# Keep these in step with spider-scripts/pyproject.toml; pytest runs each
+# scraper's own offline test (scrapers/<entry_id>/test_scrape.py).
 RUN pip install \
         "requests>=2.31" \
         "beautifulsoup4>=4.12" \
         "lxml>=5.0" \
-        "pypdf>=4.0"
+        "pypdf>=4.0" \
+        "pypdfium2>=4.30" \
+        "pytesseract>=0.3.13" \
+        "pytest>=8.0"
 
 WORKDIR /workspace

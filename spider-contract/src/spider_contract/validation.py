@@ -13,7 +13,13 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field
 
-from spider_contract.records import ScrapedRecord, ValidationResult
+from spider_contract.records import (
+    OFFSITE_FIELDS,
+    RECORD_FIELDS,
+    ScrapedRecord,
+    ValidationResult,
+)
+from spider_contract.shapes import shape_errors
 
 
 class RecordExpectations(BaseModel):
@@ -21,6 +27,9 @@ class RecordExpectations(BaseModel):
     allowed_null_fields: list[str] = Field(default_factory=list)
     minimum_non_null_fields: int = 0
     allowed_source_hosts: list[str] = Field(default_factory=list)
+    # Off in production, so scrapers activated before the canonical shapes keep
+    # running (a legacy shape is a warning); the Doctor's publish gate sets it.
+    strict_shapes: bool = False
 
 
 def effective_expectations(
@@ -32,6 +41,16 @@ def effective_expectations(
     website host.
     """
     expectations = RecordExpectations.model_validate(dict(validation or {}))
+    # Contracts stored before the field set was reduced still name retired
+    # fields; only the current ones are enforced, and the minimum can't exceed
+    # what is still required.
+    expectations.required_fields = [f for f in expectations.required_fields if f in RECORD_FIELDS]
+    expectations.allowed_null_fields = [
+        f for f in expectations.allowed_null_fields if f in RECORD_FIELDS
+    ]
+    expectations.minimum_non_null_fields = min(
+        expectations.minimum_non_null_fields, len(expectations.required_fields)
+    )
     if not expectations.allowed_source_hosts:
         host = urlparse(website).hostname if website else None
         expectations.allowed_source_hosts = [host] if host else []
@@ -49,12 +68,22 @@ def _host_allowed(host: str, allowed_hosts: list[str]) -> bool:
     return False
 
 
+def _url_host(url: str) -> tuple[str, str]:
+    parsed = urlparse(url)
+    return parsed.scheme, (parsed.hostname or "").lower()
+
+
 def validate_record(record: ScrapedRecord, expectations: RecordExpectations) -> ValidationResult:
     errors: list[str] = []
+    warnings: list[str] = []
     non_null = 0
+    allowed = expectations.allowed_source_hosts
     for name, field in record.fields.items():
+        if name not in RECORD_FIELDS:
+            # Retired field from a scraper activated before the reduction.
+            continue
         if field.value is None:
-            if field.source is not None:
+            if field.source is not None or field.via is not None:
                 errors.append(f"field {name} is null but has provenance")
             # A null field the contract never mentioned is accepted: the record
             # schema grows new fields (e.g. JOBS) after an entry's contract was
@@ -65,15 +94,26 @@ def validate_record(record: ScrapedRecord, expectations: RecordExpectations) -> 
         if not field.source:
             errors.append(f"field {name} has a value without provenance")
             continue
-        parsed = urlparse(field.source)
-        host = (parsed.hostname or "").lower()
-        if parsed.scheme not in {"http", "https"} or not host:
+        scheme, host = _url_host(field.source)
+        if scheme not in {"http", "https"} or not host:
             errors.append(f"field {name} source must be an absolute HTTP(S) URL")
             continue
-        if expectations.allowed_source_hosts and not _host_allowed(
-            host, expectations.allowed_source_hosts
-        ):
-            errors.append(f"field {name} source host {host} is not allowed")
+        offsite = name in OFFSITE_FIELDS
+        if field.via is not None and not offsite:
+            errors.append(f"field {name} has via, which only MENU and JOBS may use")
+        if allowed and not _host_allowed(host, allowed):
+            if offsite and field.via:
+                via_scheme, via_host = _url_host(field.via)
+                if via_scheme not in {"http", "https"} or not via_host:
+                    errors.append(f"field {name} via must be an absolute HTTP(S) URL")
+                elif not _host_allowed(via_host, allowed):
+                    errors.append(f"field {name} via host {via_host} is not allowed")
+            else:
+                hint = " (name the official page linking to it in via)" if offsite else ""
+                errors.append(f"field {name} source host {host} is not allowed{hint}")
+        for problem in shape_errors(name, field.value):
+            message = f"field {name} shape: {problem}"
+            (errors if expectations.strict_shapes else warnings).append(message)
     for name in expectations.required_fields:
         field = record.fields.get(name)
         if field is None or field.value is None:
@@ -83,4 +123,6 @@ def validate_record(record: ScrapedRecord, expectations: RecordExpectations) -> 
             f"record has {non_null} non-null fields; minimum is {expectations.minimum_non_null_fields}"
         )
     errors.extend(record.errors)
-    return ValidationResult(valid=not errors, non_null_field_count=non_null, errors=errors)
+    return ValidationResult(
+        valid=not errors, non_null_field_count=non_null, errors=errors, warnings=warnings
+    )

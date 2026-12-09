@@ -154,12 +154,20 @@ class DockerHermesLauncher:
             f"else. You have at most {self.config.max_turns} tool-calling turns; if you cannot "
             "finish within that budget, stop early and write /result/result.json with "
             '"status": "failed" and an errors entry describing what remains, rather than '
-            "running out of turns with no result file. Before publishing, the host re-runs "
-            "your scraper live (python -m core.run --entry-id=...) and refuses it unless the "
-            "run is error-free and every extracted value carries a provenance URL on the "
-            "business's own verified website; a scraper written from assumptions about a "
-            "site you could not fetch will be rejected. If the proxy answers a CONNECT with "
-            "a zero-byte 500, that hostname does not resolve: it is not the right domain."
+            "running out of turns with no result file. A scraper extracts only OPENING_HOURS "
+            "(including every exceptional day the site announces), MENU (current menu, week "
+            "plans, every menu PDF) and JOBS (including job portals the site links to), built "
+            "with core.hours, core.menu and core.jobs as AGENTS.md describes. Before "
+            "publishing, the host re-runs your scraper live (python -m core.run "
+            "--entry-id=...) and refuses it unless the run is error-free, every value has the "
+            "canonical shape and a provenance URL on the business's own verified website "
+            "(MENU/JOBS on a third-party host need via= an official page that really links "
+            "to it), and scrapers/<entry_id>/test_scrape.py passes offline against fixtures "
+            "recorded with python -m core.testing record <entry_id>. Do not edit "
+            "tests/verify.py or tests/test_verify.py. A scraper written from assumptions "
+            "about a site you could not fetch will be rejected. If the proxy answers a "
+            "CONNECT with a zero-byte 500, that hostname does not resolve: it is not the "
+            "right domain."
         )
         command = [
             self.config.docker_binary,

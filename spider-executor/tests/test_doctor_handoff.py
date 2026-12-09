@@ -24,8 +24,8 @@ def test_succeeded_doctor_task_handoff_updates_revision_and_schedules_execution(
                     "commit_sha": COMMIT_SHA,
                     "metadata": {
                         "website": "https://example.com/contact",
-                        "extracted_fields": ["NAME", "DESCRIPTION"],
-                        "null_fields": ["EMAIL", "OPENING_HOURS"],
+                        "extracted_fields": ["MENU", "JOBS"],
+                        "null_fields": ["OPENING_HOURS"],
                     },
                 },
             }
@@ -45,8 +45,8 @@ def test_succeeded_doctor_task_handoff_updates_revision_and_schedules_execution(
     assert entry is not None
     assert entry.scraper_release == COMMIT_SHA
     assert entry.website == "https://example.com/contact"
-    assert entry.validation.required_fields == ["NAME", "DESCRIPTION"]
-    assert entry.validation.allowed_null_fields == ["EMAIL", "OPENING_HOURS"]
+    assert entry.validation.required_fields == ["MENU", "JOBS"]
+    assert entry.validation.allowed_null_fields == ["OPENING_HOURS"]
     assert entry.validation.minimum_non_null_fields == 2
     assert entry.validation.allowed_source_hosts == ["example.com"]
     task = service.db.doctor_tasks.find_one({"_id": registration["task_id"]})
@@ -203,8 +203,8 @@ def test_handoff_accepts_live_run_fields_metadata_shape() -> None:
     entry = service.get_entry("business-123")
     assert entry.scraper_release == COMMIT_SHA
     assert entry.website == "https://example.com/"
-    assert entry.validation.required_fields == ["NAME", "OPENING_HOURS"]
-    assert entry.validation.allowed_null_fields == ["EMAIL", "JOBS"]
+    assert entry.validation.required_fields == ["OPENING_HOURS"]
+    assert entry.validation.allowed_null_fields == ["JOBS"]
     assert entry.validation.allowed_source_hosts == ["example.com"]
     assert service.is_entry_release_activated("business-123", COMMIT_SHA)
 

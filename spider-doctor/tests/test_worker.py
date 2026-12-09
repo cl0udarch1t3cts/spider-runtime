@@ -715,14 +715,14 @@ def _worker(tmp_path: Path, evidence, launcher, verifier) -> DoctorWorker:
 def test_publish_gate_checks_the_rules_the_executor_will_derive(tmp_path: Path) -> None:
     verifier = FakeVerifier()
     launcher = ClaimingLauncher(
-        {"website": "https://www.example.ch/", "extracted_fields": ["NAME", "PHONE"], "null_fields": ["MENU"]}
+        {"website": "https://www.example.ch/", "extracted_fields": ["OPENING_HOURS", "JOBS"], "null_fields": ["MENU"]}
     )
     worker = _worker(tmp_path, EntryEvidence({"website": None}), launcher, verifier)
 
     worker.process_one()
 
     (rules,) = verifier.expectations
-    assert rules.required_fields == ["NAME", "PHONE"]
+    assert rules.required_fields == ["OPENING_HOURS", "JOBS"]
     assert rules.minimum_non_null_fields == 2
     assert rules.allowed_source_hosts == ["www.example.ch"]
 
@@ -731,14 +731,14 @@ def test_publish_gate_keeps_the_entry_rules_when_the_agent_reports_no_fields(tmp
     verifier = FakeVerifier()
     entry = {
         "website": "https://example.ch/",
-        "validation": {"required_fields": ["NAME"], "minimum_non_null_fields": 1},
+        "validation": {"required_fields": ["MENU"], "minimum_non_null_fields": 1},
     }
     worker = _worker(tmp_path, EntryEvidence(entry), ClaimingLauncher({}), verifier)
 
     worker.process_one()
 
     (rules,) = verifier.expectations
-    assert rules.required_fields == ["NAME"]
+    assert rules.required_fields == ["MENU"]
     assert rules.allowed_source_hosts == ["example.ch"]
 
 

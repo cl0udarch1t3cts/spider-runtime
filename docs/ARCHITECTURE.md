@@ -626,6 +626,32 @@ volume, and the task container still holds nothing but the broker-local
 client token. Only codex-routed attempts consult the subscription budget
 gate; each attempt's model is stamped on the Doctor task for audit.
 
+### ADR-009: Records carry only opening hours, menus and jobs
+
+**Decision:** From 2026-12-08 a record has exactly three fields:
+`OPENING_HOURS` (localch-kafka's `OpeningHours`, with exceptional days),
+`MENU` (current menu sections, dated week plans, and menu documents with
+their extracted text, OCR for scanned PDFs) and `JOBS` (postings, including
+those on a job portal). `MENU` and `JOBS` may be read from a third-party
+host when the record names, in `via`, the official page that links to or
+embeds it; the publish gate fetches that page and checks the link. Each
+scraper tests itself offline (`scrapers/<entry_id>/test_scrape.py` over
+fixtures recorded by `core.testing`); the shared `tests/verify.py` is
+frozen.
+
+**Rationale:** These are the fields consumers need, and each deserves
+depth (holiday closures, week plans, portal postings) more than breadth.
+The shared verify file was corrupted by line-union merges of concurrent
+appends; per-scraper tests have no shared file to merge.
+
+**Consequence:** Validation (`spider-contract`) ignores retired fields and
+caps stored field contracts to the current fields, and value shapes are
+warnings in production but errors in the publish gate, so scrapers pinned
+at older releases keep running without repair loops until a staged rebuild
+(re-registration in daily batches) replaces them. This refines section
+8.3: a non-null value's provenance is on the verified site, or on a host
+that site demonstrably links to.
+
 ## 10. Quality Requirements
 
 ### 10.1 Quality scenarios

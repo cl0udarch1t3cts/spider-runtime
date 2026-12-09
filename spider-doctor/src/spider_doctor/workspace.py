@@ -16,9 +16,12 @@ class GitWorkspace:
     _GLOBAL_ALLOWED: ClassVar[set[str]] = {
         "PROGRESS.md",
         "registry.json",
-        "tests/verify.py",
-        "tests/test_verify.py",
     }
+    # Legacy per-scraper test files, frozen since scrapers test themselves in
+    # scrapers/<entry_id>/test_scrape.py. Line-union merges of concurrent
+    # appends left them unparseable for months, so they are never published:
+    # an agent's edit is reverted, not merged.
+    _FROZEN: ClassVar[set[str]] = {"tests/verify.py", "tests/test_verify.py"}
 
     def __init__(self, source_repository: Path, workspace_root: Path) -> None:
         self.source_repository = source_repository.resolve()
@@ -111,10 +114,6 @@ class GitWorkspace:
         (workspace / ".git" / "info" / "attributes").write_text(
             "PROGRESS.md merge=union\n"
             "registry.json merge=registryentries\n"
-            # Every create task appends its own section to the shared verify
-            # files; a line-union keeps both sides' independent additions.
-            "tests/verify.py merge=union\n"
-            "tests/test_verify.py merge=union\n"
         )
         self._run(workspace, "config", "merge.registryentries.name", "registry entry union")
         self._run(
@@ -163,6 +162,7 @@ class GitWorkspace:
         output = self._run_raw(workspace, "status", "--porcelain=v1", "-z", "--untracked-files=all")
         changed: list[str] = []
         discarded: list[str] = []
+        reverted: list[str] = []
         for entry in output.split("\0"):
             if not entry:
                 continue
@@ -172,6 +172,10 @@ class GitWorkspace:
             if "R" in status_code or "C" in status_code:
                 raise ValueError("renames and copies are not allowed in Doctor patches")
             name = entry[3:]
+            if name in self._FROZEN and status_code != "??":
+                self._run(workspace, "checkout", "HEAD", "--", name)
+                reverted.append(name)
+                continue
             path = PurePosixPath(name)
             fixture_allowed = path.parts[:3] == ("tests", "fixtures", entry_id)
             # Only code and metadata belong in the scraper directory; page
@@ -211,6 +215,12 @@ class GitWorkspace:
             changed.append(path.as_posix())
             if len(changed) > 1000:
                 raise ValueError("Doctor patch changes too many files")
+        if reverted:
+            logger.warning(
+                "reverted edits to frozen legacy test files (scrapers test themselves in "
+                "scrapers/<entry_id>/test_scrape.py): %s",
+                ", ".join(reverted),
+            )
         if discarded:
             logger.warning(
                 "discarded %d untracked scratch file(s) outside the Doctor allowlist: %s",

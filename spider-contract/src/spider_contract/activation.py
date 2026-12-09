@@ -15,6 +15,7 @@ from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlparse
 
+from spider_contract.records import RECORD_FIELDS
 from spider_contract.validation import RecordExpectations, effective_expectations
 
 _METADATA_WEBSITE_KEYS = ("website", "official_website", "official_site", "homepage", "url")
@@ -58,6 +59,10 @@ def entry_contract_from_doctor_result(result: Mapping[str, Any]) -> dict:
     ):
         extracted = [name for name, value in live_run_fields.items() if value is not None]
         null_fields = [name for name, value in live_run_fields.items() if value is None]
+    if isinstance(extracted, list):
+        extracted = [name for name in extracted if name in RECORD_FIELDS]
+    if isinstance(null_fields, list):
+        null_fields = [name for name in null_fields if name in RECORD_FIELDS]
     contract: dict = {}
     if website is not None:
         contract["website"] = website
