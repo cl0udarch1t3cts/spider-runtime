@@ -20,6 +20,8 @@ It does three things, in order:
 3. Optionally puts one entry's task at the front with ``--first ENTRY_ID``.
 
 Tasks whose entry already has an active task are skipped, never duplicated.
+A requeued task's last_error and result are cleared (a stale outcome reads as
+the retry's) and kept in a ``retries`` audit entry, as the console's retry does.
 """
 
 from __future__ import annotations
@@ -32,6 +34,33 @@ from pymongo import MongoClient
 from pymongo.errors import DuplicateKeyError
 
 REJECTION_PREFIX = "^RuntimeError: Hermes Doctor container exited 1"
+
+
+def requeue_update(task: dict, now: datetime, priority: int) -> dict:
+    """The update that requeues ``task``, moving its last outcome to the audit."""
+    audit = {
+        "at": now,
+        "previous_status": task.get("status"),
+        "previous_attempts": int(task.get("attempts") or 0),
+        "previous_error": task.get("last_error"),
+        "source": "requeue-script",
+    }
+    if task.get("result") is not None:
+        audit["previous_result"] = task["result"]
+    return {
+        "$set": {
+            "status": "queued",
+            "attempts": 0,
+            "available_at": now,
+            "lease": None,
+            "active_key": task["entry_id"],
+            "priority": priority,
+            "updated_at": now,
+            "last_error": None,
+            "result": None,
+        },
+        "$push": {"retries": audit},
+    }
 
 
 def main() -> None:
@@ -77,7 +106,7 @@ def main() -> None:
         "updated_at": {"$gte": since},
         "last_error": {"$regex": REJECTION_PREFIX},
     }
-    candidates = list(tasks.find(query, {"entry_id": 1, "attempts": 1, "updated_at": 1}))
+    candidates = list(tasks.find(query))
     print(f"tasks exhausted by the rejection since {since:%Y-%m-%d %H:%M}: {len(candidates)}")
     if args.first and not any(t["entry_id"] == args.first for t in candidates):
         print(f"warning: --first {args.first} is not among the candidates")
@@ -100,17 +129,7 @@ def main() -> None:
         try:
             result = tasks.update_one(
                 {"_id": task["_id"], "status": "exhausted"},
-                {
-                    "$set": {
-                        "status": "queued",
-                        "attempts": 0,
-                        "available_at": now,
-                        "lease": None,
-                        "active_key": entry_id,
-                        "priority": priority,
-                        "updated_at": now,
-                    }
-                },
+                requeue_update(task, now, priority),
             )
         except DuplicateKeyError:
             skipped.append((task["_id"], "duplicate active_key"))
@@ -145,17 +164,7 @@ def requeue_single(tasks, task_id: str, now: datetime, *, apply: bool) -> None:
         return
     result = tasks.update_one(
         {"_id": task_id, "status": {"$ne": "running"}},
-        {
-            "$set": {
-                "status": "queued",
-                "attempts": 0,
-                "available_at": now,
-                "lease": None,
-                "active_key": task["entry_id"],
-                "priority": 60,
-                "updated_at": now,
-            }
-        },
+        requeue_update(task, now, 60),
     )
     print("requeued:", result.modified_count)
 

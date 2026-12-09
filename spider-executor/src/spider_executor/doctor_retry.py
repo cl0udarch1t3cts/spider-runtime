@@ -146,6 +146,10 @@ def apply_retry(
             "lease": None,
             "active_key": task["entry_id"],
             "updated_at": now,
+            # The previous attempt's outcome moves into the audit entry; left
+            # on the task it would read as this retry's result.
+            "last_error": None,
+            "result": None,
         }
         if priority is not None:
             set_values["priority"] = priority
@@ -156,6 +160,8 @@ def apply_retry(
             "previous_error": task.get("last_error"),
             "source": source,
         }
+        if task.get("result") is not None:
+            audit["previous_result"] = task["result"]
         try:
             outcome = tasks.update_one(
                 {

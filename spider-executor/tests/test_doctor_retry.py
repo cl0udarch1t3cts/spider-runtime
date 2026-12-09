@@ -247,3 +247,18 @@ def test_retries_a_task_that_holds_its_own_entry_slot(service) -> None:
 
     assert outcome["retried"] is True
     assert service.db.doctor_tasks.find_one({"_id": "parked"})["status"] == "queued"
+
+
+def test_apply_clears_the_previous_outcome_but_keeps_it_in_the_audit(service) -> None:
+    # A requeued task that still shows the last attempt's error and result
+    # reads as failed again (a later finding looked like an infra crash).
+    result = {"status": "failed", "resolution": "no_reliable_website"}
+    add(service, "a", status="failed", result=result)
+
+    service.retry_doctor_tasks(RetrySelection(task_ids=("a",)), apply=True, now=NOW)
+
+    task = service.db.doctor_tasks.find_one({"_id": "a"})
+    assert task["last_error"] is None
+    assert task["result"] is None
+    assert task["retries"][-1]["previous_error"] == AUTH_ERROR
+    assert task["retries"][-1]["previous_result"] == result
